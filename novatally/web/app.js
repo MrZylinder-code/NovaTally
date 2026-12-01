@@ -744,7 +744,9 @@ function sessionFields(start, end) {
 async function askSessionTimes(title, start, end, okLabel) {
   const r = await openModal({ title, fields: sessionFields(start, end), okLabel });
   if (!r) return null;
-  const s = fromLocalInput(r.start), e = fromLocalInput(r.end);
+  // Das Feld zeigt nur Minuten: Unveränderte Zeiten behalten ihre Sekunden (sonst entstehen Schein-Überschneidungen)
+  const read = (v, orig) => (orig && v === toLocalInput(orig) ? orig : fromLocalInput(v));
+  const s = read(r.start, start), e = read(r.end, end);
   if (!isFinite(s) || !isFinite(e)) { toast('Bitte Start und Ende angeben.', true); return null; }
   return { start: s, end: e };
 }

@@ -8,16 +8,18 @@ Abschnitt (`## <Version>`) als Beschreibung.
 Datenpflege:
 
 - **Automatische Sicherung**: Einmal am Tag legt NovaTally eine Kopie der Datenbank im Ordner `backups` neben
-  `novatally.db` an; die letzten 14 bleiben erhalten. *Einstellungen → Daten → Jetzt sichern* sichert sofort.
+  `novatally.db` an; die letzten 14 bleiben erhalten (je Anlass gezählt, damit viele Zusammenführungen die
+  täglichen Sicherungen nicht verdrängen). *Einstellungen → Daten → Jetzt sichern* sichert sofort.
 - **Spiele zusammenführen**: Steht ein Spiel doppelt in der Liste (z. B. nach dem Umzug auf eine andere Platte
   oder einer Neuinstallation), lässt es sich auf seiner Seite mit *Zusammenführen …* in das andere übernehmen.
   Alle Sitzungen wandern mit, und startest du das Spiel wieder vom alten Ort, zählt die Zeit für das gemeinsame
-  Spiel. Zeiten, in denen beide gleichzeitig liefen, zählen nur einmal. Vorher legt NovaTally automatisch eine
+  Spiel. Zeiten, in denen beide gleichzeitig liefen, zählen nur einmal – auch wenn eines der beiden beim
+  Zusammenführen gerade läuft. Vorher legt NovaTally automatisch eine
   Sicherung an.
 - **Sitzungen bearbeiten und nachtragen**: Start und Ende jeder Sitzung lassen sich korrigieren (Stift-Symbol auf
   der Spielseite und im Verlauf), und auf der Spielseite kann man mit *Sitzung nachtragen* Spielzeit von Hand
   ergänzen – z. B. für eine Runde am Laptop. Überschneidungen mit anderen Sitzungen desselben Spiels werden
-  abgelehnt.
+  abgelehnt. Felder, die man nicht ändert, behalten ihre sekundengenaue Zeit.
 - Wählst du unter *Was zählt als Spielzeit?* ein Programm, zählt es jetzt auch dann, wenn sein Name nach einem
   Installer oder Updater klingt (z. B. „…Setup.exe“). Die Liste ignorierter Launcher-Programme vergleicht
   vollständige Dateinamen jetzt genau.

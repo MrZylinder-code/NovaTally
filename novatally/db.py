@@ -272,20 +272,38 @@ class Database:
                 raise
             return moved
 
+    def union_overlaps(self, game_id):
+        """Überschneidende Sitzungen eines Spiels vereinigen (z. B. nachdem der Tracker eine laufende Sitzung
+        nach dem Zusammenführen weitergeführt hat)."""
+        with self.lock:
+            self.conn.execute("BEGIN")
+            try:
+                self._union_overlaps(game_id)
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+
     def _union_overlaps(self, game_id):
-        """Sich überschneidende (abgeschlossene) Sitzungen eines Spiels zu einer zusammenfassen – sonst zählte
-        z. B. die Zeit doppelt, in der Launcher-Ordner und Spielordner (zwei Einträge) gleichzeitig liefen."""
-        rows = self.conn.execute("SELECT id, start, end FROM sessions WHERE game_id=? AND open=0 ORDER BY start, id",
+        """Sich überschneidende Sitzungen eines Spiels zu einer zusammenfassen – sonst zählte z. B. die Zeit
+        doppelt, in der Launcher-Ordner und Spielordner (zwei Einträge) gleichzeitig liefen.
+
+        Trifft eine abgeschlossene auf eine laufende Sitzung, bleibt die laufende erhalten (der Tracker kennt ihre
+        ID). Zwei laufende Sitzungen bleiben getrennt; die überzählige beendet Tracker.rekey() und vereinigt dann.
+        """
+        rows = self.conn.execute("SELECT id, start, end, open FROM sessions WHERE game_id=? ORDER BY start, id",
                                  (game_id,)).fetchall()
         cur = None
-        for r in rows:
-            if cur is not None and r["start"] < cur["end"]:
-                if r["end"] > cur["end"]:
-                    cur["end"] = r["end"]
-                    self.conn.execute("UPDATE sessions SET end=? WHERE id=?", (cur["end"], cur["id"]))
-                self.conn.execute("DELETE FROM sessions WHERE id=?", (r["id"],))
-            else:
-                cur = {"id": r["id"], "end": r["end"]}
+        for r in map(dict, rows):
+            if cur is not None and r["start"] < cur["end"] and not (cur["open"] and r["open"]):
+                keep, drop = (r, cur) if r["open"] else (cur, r)
+                keep["start"], keep["end"] = cur["start"], max(cur["end"], r["end"])
+                self.conn.execute("UPDATE sessions SET start=?, end=? WHERE id=?",
+                                  (keep["start"], keep["end"], keep["id"]))
+                self.conn.execute("DELETE FROM sessions WHERE id=?", (drop["id"],))
+                cur = keep
+            elif cur is None or r["end"] >= cur["end"]:
+                cur = r
 
     # --------------------------------------------------------------- sessions
     def start_session(self, game_id, now):

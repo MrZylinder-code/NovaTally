@@ -120,6 +120,37 @@ class ZusammenfuehrenTest(Basis):
         got = [(s["start"], s["end"]) for s in reversed(self.db.game_sessions(new["id"]))]
         self.assertEqual(got, [(0, 605), (1000, 1505)])  # eine durchgehende Sitzung, nicht zwei
 
+    def test_beide_laufen_beim_zusammenfuehren(self):
+        # Launcher-Ordner und Spielordner laufen gleichzeitig; die gemeinsame Zeit darf nur einmal zählen
+        self.src.procs = [(7, "PathOfExile.exe", os.path.join(NEW, "PathOfExile.exe"))]
+        self.run_ticks(0, 95)
+        self.src.procs.append((8, "PathOfExile.exe", os.path.join(OLD, "PathOfExile.exe")))
+        self.run_ticks(100, 300)
+        old, new = self.db.game_by_key("folder:old"), self.db.game_by_key("folder:new")
+        self.db.merge_games(old["id"], new["id"])
+        self.tr.rekey("folder:old", "folder:new")
+        self.run_ticks(305, 600)
+        self.src.procs = []
+        self.tr.tick(605)
+        got = [(s["start"], s["end"]) for s in self.db.game_sessions(new["id"])]
+        self.assertEqual(got, [(0, 605)])
+
+    def test_laufende_quelle_ueberschneidet_abgeschlossene_sitzung_des_ziels(self):
+        both = [(7, "PathOfExile.exe", os.path.join(NEW, "PathOfExile.exe")),
+                (8, "PathOfExile.exe", os.path.join(OLD, "PathOfExile.exe"))]
+        self.src.procs = both
+        self.run_ticks(0, 300)
+        self.src.procs = both[1:]           # Ziel beendet, Quelle läuft weiter
+        self.run_ticks(305, 600)
+        old, new = self.db.game_by_key("folder:old"), self.db.game_by_key("folder:new")
+        self.db.merge_games(old["id"], new["id"])
+        self.tr.rekey("folder:old", "folder:new")
+        self.run_ticks(605, 900)
+        self.src.procs = []
+        self.tr.tick(905)
+        got = [(s["start"], s["end"]) for s in self.db.game_sessions(new["id"])]
+        self.assertEqual(got, [(0, 905)])
+
     def test_nur_dieses_programm_gilt_auch_fuer_alten_ort(self):
         old = self.db.get_or_create_game("folder:old", "A", "ggg")
         new = self.db.get_or_create_game("folder:new", "B", "ggg")
@@ -188,10 +219,22 @@ class SicherungTest(unittest.TestCase):
         items = backup.list_backups(self.db)
         self.assertEqual(len(items), 5)
         self.assertAlmostEqual(items[0]["time"], base + 19 * 86400, delta=1)
+        self.assertTrue(all(b["reason"] == "" for b in items))
         # Zwei Sicherungen in derselben Sekunde überschreiben sich nicht
         a = backup.make_backup(self.db, "manuell", now=base, keep=50)
         b = backup.make_backup(self.db, "manuell", now=base, keep=50)
         self.assertNotEqual(a, b)
+
+    def test_viele_zusammenfuehrungen_verdraengen_keine_taeglichen(self):
+        demo.fill(self.db)
+        base = time.time() - 30 * 86400
+        for i in range(3):
+            backup.make_backup(self.db, now=base + i * 86400, keep=5)
+        for i in range(20):
+            backup.make_backup(self.db, "vor-zusammenfuehren", now=base + 10 * 86400 + i, keep=5)
+        items = backup.list_backups(self.db)
+        self.assertEqual(sum(b["reason"] == "" for b in items), 3)
+        self.assertEqual(sum(b["reason"] == "vor-zusammenfuehren" for b in items), 5)
 
 
 class DatenpflegeApiTest(unittest.TestCase):

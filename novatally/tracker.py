@@ -122,12 +122,15 @@ class Tracker:
                 return
             if new_key in self.active:  # beide liefen gleichzeitig – die Sitzung des Ziels zählt weiter
                 self.db.end_session(a["session_id"], self.clock())
-                return
-            game = self.db.game_by_key(new_key)
-            if game:
-                a["game_id"] = game["id"]
-            self.active[new_key] = a
+            else:
+                game = self.db.game_by_key(new_key)
+                if game:
+                    a["game_id"] = game["id"]
+                self.active[new_key] = a
             self.match_cache.clear()
+            # Die weitergeführte bzw. gerade beendete Sitzung kann sich mit Sitzungen des Ziels überschneiden
+            target = self.active[new_key]
+            self.db.union_overlaps(target["game_id"])
 
     def _load_library(self, now):
         extra = self.db.get_setting("extra_folders", []) or []

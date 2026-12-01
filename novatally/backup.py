@@ -1,7 +1,9 @@
 """Automatische Sicherungen der Datenbank.
 
 Einmal am Tag (und vor riskanten Aktionen wie dem Zusammenführen von Spielen) legt NovaTally eine Kopie von
-novatally.db im Ordner `backups` neben der Datenbank an. Die neuesten KEEP Sicherungen bleiben erhalten.
+novatally.db im Ordner `backups` neben der Datenbank an. Je Anlass (täglich, manuell, vor dem Zusammenführen …)
+bleiben die neuesten KEEP Sicherungen erhalten – viele Zusammenführungen hintereinander verdrängen so nie die
+täglichen Sicherungen.
 Bilder (Ordner `art`) werden nicht gesichert – sie lassen sich jederzeit neu laden bzw. auswählen.
 """
 
@@ -17,7 +19,7 @@ log = logging.getLogger(__name__)
 KEEP = 14
 CHECK_SECONDS = 3600          # so oft prüft der Hintergrund-Thread, ob die tägliche Sicherung fällig ist
 FIRST_DELAY_SECONDS = 120     # nach dem Start erst etwas warten (Windows-Start nicht ausbremsen)
-NAME_RE = re.compile(r"^novatally-(\d{8})-(\d{6})(?:-[a-z0-9-]+)?\.db$")
+NAME_RE = re.compile(r"^novatally-(\d{8})-(\d{6})(?:-([a-z][a-z0-9-]*?))?(?:-\d+)?\.db$")
 
 
 def backup_dir(db):
@@ -25,7 +27,7 @@ def backup_dir(db):
 
 
 def list_backups(db):
-    """Sicherungen, neueste zuerst: [{"name", "path", "time", "size"}]."""
+    """Sicherungen, neueste zuerst: [{"name", "path", "time", "size", "reason"}]."""
     folder = backup_dir(db)
     try:
         names = os.listdir(folder)
@@ -42,7 +44,7 @@ def list_backups(db):
             stamp = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").timestamp()
         except (OSError, ValueError):
             continue
-        out.append({"name": name, "path": path, "time": stamp, "size": size})
+        out.append({"name": name, "path": path, "time": stamp, "size": size, "reason": m.group(3) or ""})
     out.sort(key=lambda b: (b["time"], b["name"]), reverse=True)
     return out
 
@@ -67,7 +69,12 @@ def make_backup(db, reason="", now=None, keep=KEEP):
 
 
 def prune(db, keep=KEEP):
-    for old in list_backups(db)[keep:]:
+    """Je Anlass nur die neuesten `keep` Sicherungen behalten."""
+    count = {}
+    for old in list_backups(db):
+        count[old["reason"]] = count.get(old["reason"], 0) + 1
+        if count[old["reason"]] <= keep:
+            continue
         try:
             os.remove(old["path"])
         except OSError:
