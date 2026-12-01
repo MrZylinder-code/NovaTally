@@ -17,8 +17,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import APP_NAME, __version__, art, autostart, library, stats, updater
-from .config import IS_WINDOWS, resource_dir
+from . import APP_NAME, __version__, art, autostart, backup, library, stats, updater
+from .config import IS_WINDOWS, MIN_SESSION_SECONDS, resource_dir
 from .db import norm_path
 
 log = logging.getLogger(__name__)
@@ -39,6 +39,9 @@ CSP = (
 )
 
 SYSTEM_DIRS = ("\\windows\\", "\\program files\\windowsapps\\microsoft.", "\\system32\\")
+
+MAX_SESSION_SECONDS = 48 * 3600   # länger darf eine von Hand eingetragene bzw. bearbeitete Sitzung nicht sein
+EARLIEST = 946684800              # 01.01.2000 – frühere Zeiten sind sicher Tippfehler
 
 
 class ApiError(Exception):
@@ -336,6 +339,7 @@ class Handler(BaseHTTPRequestHandler):
             "tracker_note": ctx.tracker_note,
             "libraries": library.summarize(entries, db.ignored_keys()),
             "update_auto": bool(db.get_setting("update_auto", False)),
+            "backup": self._backup_info(),
             "update_mode": updater.mode(),
             "releases_url": updater.RELEASES_URL,
             "library_total": len(entries),
@@ -343,6 +347,41 @@ class Handler(BaseHTTPRequestHandler):
                          "icon": g["icon_v"], "cover": g["cover_v"]}
                         for g in db.ignored_games()],
         }
+
+    def _backup_info(self):
+        db = self.server.ctx.db
+        items = backup.list_backups(db)
+        return {"dir": backup.backup_dir(db), "count": len(items), "keep": backup.KEEP,
+                "last": items[0]["time"] if items else None}
+
+    @staticmethod
+    def _session_times(body):
+        """start/end aus dem Body prüfen -> (start, end) als int."""
+        def num(k):
+            v = body.get(k)
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise ApiError(400, "Start und Ende werden benötigt")
+            return int(v)
+        start, end = num("start"), num("end")
+        if start < EARLIEST:
+            raise ApiError(400, "Bitte ein gültiges Datum angeben")
+        if end > time.time() + 60:
+            raise ApiError(400, "Das Ende liegt in der Zukunft")
+        if end <= start:
+            raise ApiError(400, "Das Ende muss nach dem Start liegen")
+        if end - start < MIN_SESSION_SECONDS:
+            raise ApiError(400, "Eine Sitzung muss mindestens 1 Minute dauern")
+        if end - start > MAX_SESSION_SECONDS:
+            raise ApiError(400, "Eine Sitzung darf höchstens 48 Stunden dauern")
+        return start, end
+
+    @staticmethod
+    def _check_overlap(db, game_id, start, end, exclude_id=None):
+        other = db.overlapping_session(game_id, start, end, exclude_id)
+        if other:
+            fmt = lambda t: datetime.fromtimestamp(t).strftime("%d.%m.%Y %H:%M")  # noqa: E731
+            raise ApiError(409, f"Überschneidet sich mit einer anderen Sitzung dieses Spiels "
+                                f"({fmt(other['start'])} – {datetime.fromtimestamp(other['end']):%H:%M})")
 
     def _export(self):
         db = self.server.ctx.db
@@ -398,11 +437,61 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(404, "Spiel nicht gefunden")
             art.remove_cover(db, gid)
             return self._json({"ok": True})
+        m = re.fullmatch(r"/api/game/(\d+)/merge", path)
+        if m:
+            src = db.game(int(m.group(1)))
+            try:
+                dst = db.game(int(body.get("into")))
+            except (TypeError, ValueError):
+                dst = None
+            if not src or not dst or src.get("merged_into") or dst.get("merged_into"):
+                raise ApiError(404, "Spiel nicht gefunden")
+            if src["id"] == dst["id"]:
+                raise ApiError(400, "Bitte ein anderes Spiel wählen")
+            try:
+                backup.make_backup(db, "vor-zusammenfuehren")  # rückgängig machen geht nur über die Sicherung
+            except Exception:  # noqa: BLE001
+                log.exception("Sicherung vor dem Zusammenführen fehlgeschlagen")
+                raise ApiError(500, "Sicherung fehlgeschlagen – zur Sicherheit wurde nichts zusammengeführt.")
+            moved = db.merge_games(src["id"], dst["id"])
+            if ctx.tracker is not None:
+                ctx.tracker.rekey(src["key"], dst["key"])
+            log.info("Zusammengeführt: %s -> %s (%d Sitzungen)", src["name"], dst["name"], moved)
+            return self._json({"ok": True, "id": dst["id"], "moved": moved})
         m = re.fullmatch(r"/api/session/(\d+)/delete", path)
         if m:
             if not db.delete_session(int(m.group(1))):
                 raise ApiError(404, "Sitzung nicht gefunden oder läuft noch")
             return self._json({"ok": True})
+        m = re.fullmatch(r"/api/session/(\d+)/edit", path)
+        if m:
+            sess = db.session(int(m.group(1)))
+            if not sess:
+                raise ApiError(404, "Sitzung nicht gefunden")
+            if sess["open"]:
+                raise ApiError(409, "Die Sitzung läuft noch")
+            start, end = self._session_times(body)
+            self._check_overlap(db, sess["game_id"], start, end, exclude_id=sess["id"])
+            db.update_session(sess["id"], start, end)
+            return self._json({"ok": True})
+        if path == "/api/session/add":
+            try:
+                game = db.resolve(int(body.get("game_id")))
+            except (TypeError, ValueError):
+                game = None
+            if not game:
+                raise ApiError(404, "Spiel nicht gefunden")
+            start, end = self._session_times(body)
+            self._check_overlap(db, game["id"], start, end)
+            sid = db.add_session(game["id"], start, end)
+            return self._json({"ok": True, "id": sid})
+        if path == "/api/backup":
+            try:
+                where = backup.make_backup(db, "manuell")
+            except Exception:  # noqa: BLE001
+                log.exception("Sicherung fehlgeschlagen")
+                raise ApiError(500, "Sicherung fehlgeschlagen – Details im Protokoll (novatally.log).")
+            return self._json({"ok": True, "path": where, "backup": self._backup_info()})
         if path == "/api/copy/switch":
             # Kopie beenden und die installierte Version starten
             if not ctx.copy_info or ctx.request_restart is None:
@@ -442,6 +531,8 @@ class Handler(BaseHTTPRequestHandler):
             ignored = bool(body.get("ignored", True))
             entry = next((e for e in ctx.library_entries() if e.key == key), None)
             game = db.game_by_key(key)
+            if game is not None and game.get("merged_into"):
+                game = db.game(game["merged_into"])  # zusammengeführt: das Ziel ausschließen
             if game is None and entry is None:
                 raise ApiError(404, "Spiel nicht gefunden")
             if game is None:
