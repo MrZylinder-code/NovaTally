@@ -863,6 +863,10 @@ async function renderSettings() {
             <label class="switch"><input type="checkbox" id="set-autostart" ${st.autostart ? 'checked' : ''} ${st.autostart_supported ? '' : 'disabled'}><span></span></label></div>
           <div class="set-row"><div><div class="t">Tracking pausieren</div><div class="d">Solange pausiert, wird keine Spielzeit erfasst.</div></div>
             <label class="switch"><input type="checkbox" id="set-paused" ${st.paused ? 'checked' : ''}><span></span></label></div>
+          <div class="set-row"><div><div class="t">Spiel im Tray-Symbol zeigen</div><div class="d">Beim Darüberfahren zeigt das Symbol, was gerade läuft und wie lange schon.</div></div>
+            <label class="switch"><input type="checkbox" id="set-tray-game" ${st.tray_show_game ? 'checked' : ''}><span></span></label></div>
+          <div class="set-row"><div><div class="t">Pausen-Erinnerung</div><div class="d">Nach so vielen Stunden am Stück erinnert eine Windows-Benachrichtigung an eine Pause – einmal pro Sitzung.</div></div>
+            <div class="seg" id="set-break">${[[0, 'Aus'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']].map(([v, l]) => `<button data-v="${v}" class="${st.break_reminder_hours === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
           <div class="set-row"><div><div class="t">Design</div><div class="d">Dunkel, hell oder wie Windows.</div></div>
             <div class="seg" id="set-theme">${[['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
         </div>
@@ -914,6 +918,13 @@ async function renderSettings() {
   $('#set-update-auto').addEventListener('change', e => post({ update_auto: e.target.checked }, e.target.checked ? 'Sucht beim Start nach Updates' : 'Keine automatische Suche'));
   $('#update-check').addEventListener('click', () => checkForUpdate());
   $('#set-paused').addEventListener('change', e => post({ paused: e.target.checked }, e.target.checked ? 'Tracking pausiert' : 'Tracking läuft wieder'));
+  $('#set-tray-game').addEventListener('change', e => post({ tray_show_game: e.target.checked }, e.target.checked ? 'Tray-Symbol zeigt das laufende Spiel' : 'Tray-Symbol zeigt kein Spiel'));
+  $$('#set-break button').forEach(b => b.addEventListener('click', async () => {
+    const hours = +b.dataset.v;
+    if (await post({ break_reminder_hours: hours }, hours ? `Erinnert nach ${hours} ${hours === 1 ? 'Stunde' : 'Stunden'} am Stück an eine Pause` : 'Pausen-Erinnerung aus')) {
+      $$('#set-break button').forEach(x => x.classList.toggle('active', x === b));
+    }
+  }));
   $$('#set-theme button').forEach(b => b.addEventListener('click', async () => {
     $$('#set-theme button').forEach(x => x.classList.toggle('active', x === b));
     await post({ theme: b.dataset.v });

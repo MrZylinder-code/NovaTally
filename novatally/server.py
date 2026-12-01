@@ -18,8 +18,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import APP_NAME, __version__, art, autostart, backup, library, stats, updater
-from .config import IS_WINDOWS, MIN_SESSION_SECONDS, resource_dir
+from .config import BREAK_CHOICES, IS_WINDOWS, MIN_SESSION_SECONDS, resource_dir
 from .db import norm_path
+from .tray import break_hours
 
 log = logging.getLogger(__name__)
 
@@ -339,6 +340,8 @@ class Handler(BaseHTTPRequestHandler):
             "tracker_note": ctx.tracker_note,
             "libraries": library.summarize(entries, db.ignored_keys()),
             "update_auto": bool(db.get_setting("update_auto", False)),
+            "tray_show_game": bool(db.get_setting("tray_show_game", True)),
+            "break_reminder_hours": break_hours(db.get_setting("break_reminder_hours", 0)),
             "backup": self._backup_info(),
             "update_mode": updater.mode(),
             "releases_url": updater.RELEASES_URL,
@@ -577,6 +580,14 @@ class Handler(BaseHTTPRequestHandler):
                 ctx.library_changed()
             if "update_auto" in body:
                 db.set_setting("update_auto", bool(body["update_auto"]))
+            if "tray_show_game" in body:
+                db.set_setting("tray_show_game", bool(body["tray_show_game"]))
+                ctx.notify()  # Tooltip sofort anpassen
+            if "break_reminder_hours" in body:
+                hours = body["break_reminder_hours"]
+                if isinstance(hours, bool) or hours not in BREAK_CHOICES:
+                    raise ApiError(400, "Erinnerung: Aus oder 1 bis 4 Stunden")
+                db.set_setting("break_reminder_hours", int(hours))
             if "autostart" in body:
                 if not autostart.supported() or ctx.demo:
                     raise ApiError(400, "Autostart ist nur unter Windows (und nicht im Demo-Modus) möglich")

@@ -7,11 +7,13 @@ import logging
 import threading
 import time
 
+from .config import BREAK_CHOICES
+
 log = logging.getLogger(__name__)
 
 TOOLTIP_MAX = 127      # Windows: szTip hat 128 UTF-16-Zeichen inklusive Nullzeichen
 UPDATE_SECONDS = 30    # so oft werden Tooltip und Pausen-Erinnerung aktualisiert
-BREAK_CHOICES = (0, 1, 2, 3, 4)  # Pausen-Erinnerung nach so vielen Stunden am Stück (0: aus)
+NOTIFY_MAX = 255       # Windows: szInfo hat 256 UTF-16-Zeichen
 
 
 def fmt_duration(seconds):
@@ -86,6 +88,40 @@ def draw_icon(paused=False, size=64):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def break_hours(value):
+    """Gespeicherte Einstellung -> gültige Schwelle in Stunden (unbekannt: 0 = aus)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value in BREAK_CHOICES else 0
+
+
+def break_due(session_seconds, threshold_hours, reminded):
+    """Ist eine Pausen-Erinnerung fällig? Nur wenn eingeschaltet, Schwelle erreicht und noch nicht erinnert."""
+    return bool(threshold_hours) and not reminded and session_seconds >= threshold_hours * 3600
+
+
+def break_text(name, seconds):
+    return _fit("Du spielst „", str(name or "ein Spiel"),
+                f"“ seit {fmt_duration(seconds)}. Zeit für eine kurze Pause?", NOTIFY_MAX)
+
+
+class BreakReminder:
+    """Merkt sich, für welche Sitzung bei welcher Schwelle schon erinnert wurde – einmal pro Sitzung und Schwelle."""
+
+    def __init__(self):
+        self.done = set()  # {(session_id, schwelle)}
+
+    def check(self, running, threshold_hours, now):
+        """Hinweistexte, die jetzt fällig sind. running: laufende Sitzungen (dicts mit id, name, start)."""
+        live = {s["id"] for s in running}
+        self.done = {k for k in self.done if k[0] in live}  # beendete Sitzungen vergessen
+        out = []
+        for s in sorted(running, key=lambda s: s["start"]):
+            k = (s["id"], threshold_hours)
+            if break_due(now - s["start"], threshold_hours, k in self.done):
+                self.done.add(k)
+                out.append(break_text(s.get("name"), now - s["start"]))
+        return out
+
+
 class Tray:
     def __init__(self, db, open_window, on_quit):
         import pystray  # ImportError wird von der App abgefangen
@@ -106,13 +142,17 @@ class Tray:
             ),
         )
         self._stop = threading.Event()
+        self.reminder = BreakReminder()
 
     def _paused(self):
         return bool(self.db.get_setting("paused", False))
 
-    def _title(self, now=None):
+    def _running(self):
         paused = self._paused()
-        running = [] if paused else self.db.open_sessions()
+        return paused, ([] if paused else self.db.open_sessions())
+
+    def _title(self, now=None, state=None):
+        paused, running = state or self._running()
         return tooltip_text(running, paused, now, bool(self.db.get_setting("tray_show_game", True)))
 
     def _open(self, icon=None, item=None):
@@ -131,10 +171,15 @@ class Tray:
             log.exception("Tray-Symbol konnte nicht aktualisiert werden")
 
     def tick(self, now=None):
-        """Regelmäßig (alle UPDATE_SECONDS): Tooltip mit laufendem Spiel aktualisieren."""
-        title = self._title(now)
+        """Regelmäßig (alle UPDATE_SECONDS): Tooltip aktualisieren und ggf. an eine Pause erinnern."""
+        now = time.time() if now is None else now
+        state = self._running()
+        title = self._title(now, state)
         if title != self.icon.title:
             self.icon.title = title
+        hours = break_hours(self.db.get_setting("break_reminder_hours", 0))
+        for text in self.reminder.check(state[1], hours, now):
+            self.notify(text)
 
     def _loop(self):
         while not self._stop.wait(UPDATE_SECONDS):

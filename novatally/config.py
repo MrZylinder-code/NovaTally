@@ -17,6 +17,8 @@ HEARTBEAT_SECONDS = 30
 MIN_SESSION_SECONDS = 60
 # Wie oft die installierten Spiele neu eingelesen werden (Sekunden)
 LIBRARY_RESCAN_SECONDS = 600
+# Pausen-Erinnerung: wählbare Schwellen in Stunden am Stück (0: aus, Standard)
+BREAK_CHOICES = (0, 1, 2, 3, 4)
 # Lokaler Port für die Oberfläche
 PORT = 47815
 
