@@ -7,11 +7,17 @@ checks() {
 }
 
 # ---- ab hier in allen Repos gleich ----------------------------------------
-# Läuft als Stop-Hook. Hat sich der Code seit der letzten Prüfung geändert,
+# Läuft als Stop-Hook. Hat sich der Code seit dem letzten grünen Stand geändert,
 # laufen die Prüfungen oben. Rot → Exit 2: Claude bekommt die Ausgabe und
-# arbeitet weiter. Unverändert → sofort Exit 0 (normale Fragen bremst das nicht).
+# arbeitet weiter. Der rote Stand bleibt gespeichert: Jeder weitere Stop prüft
+# neu (auch ohne Änderung, z. B. nach wackligem Test), bis es grün ist. Nach MAX_ROT
+# roten Stops in Folge lässt der Hook durch und meldet das dem User
+# (Schutz gegen Endlosschleifen). Unverändert grün → sofort Exit 0.
+# Ohne gespeicherten Stand ist die Basis der Abzweig von main bzw. der letzte
+# gepushte Commit, damit auch schon committete Änderungen geprüft werden.
 # Für diesen Klon abschalten: touch "$(git rev-parse --git-dir)/claude-stop-check.off"
 set -uo pipefail
+MAX_ROT=5
 cat >/dev/null
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
 gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0
@@ -23,15 +29,43 @@ fingerprint() {
   { git rev-parse HEAD; git diff HEAD; git ls-files -o --exclude-standard -z | xargs -0 -r sha1sum; } 2>/dev/null \
     | sha1sum | cut -d' ' -f1
 }
-remember() { printf '%s %s\n' "$(fingerprint)" "$(git rev-parse HEAD 2>/dev/null)" >"$state"; }
+# Zustand: <fingerprint> <letzter grüner Commit> <ok|rot|aufgegeben> <rote Stops in Folge> <Prüfung>
+speichern() { printf '%s %s %s %s %s\n' "$(fingerprint)" "$1" "$2" "$3" "${4:--}" >"$state"; }
 
-now=$(fingerprint)
-last_fp=""; last_head=""
-[ -f "$state" ] && read -r last_fp last_head <"$state"
-[ "$now" = "$last_fp" ] && exit 0
+rot() {  # $1 = Prüfung, $2 = rote Stops in Folge
+  if [ "$2" -gt "$MAX_ROT" ]; then
+    speichern "$base" aufgegeben "$2" "$1"
+    printf '{"systemMessage": "Stop-Check %s: %s nach %s Versuchen weiter rot, Claude darf trotzdem aufhören. Protokoll: %s"}\n' \
+      "$(basename "$(git rev-parse --show-toplevel)")" "$1" "$MAX_ROT" "$log"
+    exit 0
+  fi
+  speichern "$base" rot "$2" "$1"
+  {
+    echo "Stop-Check rot ($1, Versuch $2/$MAX_ROT). Behebe das, bevor du fertig meldest. Letzte Zeilen:"
+    tail -n 60 "$log"
+    echo "(volles Protokoll: $log)"
+  } >&2
+  exit 2
+}
 
-base=${last_head:-HEAD}
-git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD
+last_fp=""; base=""; status=ok; zahl=0; name=-
+[ -f "$state" ] && read -r last_fp base status zahl name <"$state"
+status=${status:-ok}; zahl=${zahl:-0}; name=${name:--}
+
+if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  base=""
+  for b in main master; do
+    git rev-parse -q --verify "$b^{commit}" >/dev/null || continue
+    mb=$(git merge-base HEAD "$b" 2>/dev/null) && [ "$mb" != "$(git rev-parse HEAD)" ] && base=$mb
+    break
+  done
+  [ -z "$base" ] && base=$(git merge-base HEAD '@{upstream}' 2>/dev/null)
+  [ -z "$base" ] && base=$(git rev-parse HEAD 2>/dev/null)
+  [ -z "$base" ] && exit 0
+fi
+
+[ "$(fingerprint)" = "$last_fp" ] && [ "$status" != rot ] && exit 0
+
 changed=$({ git diff --name-only "$base"; git ls-files -o --exclude-standard; } 2>/dev/null | sort -u | grep -vE "$IGNORE" || true)
 
 failed=""
@@ -44,14 +78,10 @@ step() {
 
 : >"$log"
 [ -n "$changed" ] && checks "$changed"
-remember
 
 if [ -n "$failed" ]; then
-  {
-    echo "Stop-Check rot ($failed). Behebe das, bevor du fertig meldest. Letzte Zeilen:"
-    tail -n 60 "$log"
-    echo "(volles Protokoll: $log)"
-  } >&2
-  exit 2
+  [ "$status" != rot ] && zahl=0
+  rot "$failed" $((zahl + 1))
 fi
+speichern "$(git rev-parse HEAD)" ok 0
 exit 0
