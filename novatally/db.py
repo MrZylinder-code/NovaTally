@@ -79,6 +79,10 @@ class Database:
         for col in ("icon_v", "cover_v"):  # Logo-Versionen (siehe art.py), NULL: kein Bild
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE games ADD COLUMN {col} INTEGER")
+        if "merged_into" not in cols:
+            # Zusammengeführt: Die Sitzungen gehören jetzt diesem Spiel; der Eintrag bleibt nur, damit der
+            # Tracker das Programm wiedererkennt und dem Ziel zuordnet.
+            self.conn.execute("ALTER TABLE games ADD COLUMN merged_into INTEGER")
 
     # ------------------------------------------------------------------ intern
     def _all(self, sql, args=()):
@@ -176,13 +180,13 @@ class Database:
         return self._one("SELECT * FROM games WHERE key=?", (key,))
 
     def games(self, include_ignored=False):
-        sql = "SELECT * FROM games"
+        sql = "SELECT * FROM games WHERE merged_into IS NULL"
         if not include_ignored:
-            sql += " WHERE ignored=0"
+            sql += " AND ignored=0"
         return self._all(sql + " ORDER BY name COLLATE NOCASE")
 
     def ignored_games(self):
-        return self._all("SELECT * FROM games WHERE ignored=1 ORDER BY name COLLATE NOCASE")
+        return self._all("SELECT * FROM games WHERE ignored=1 AND merged_into IS NULL ORDER BY name COLLATE NOCASE")
 
     def ignored_keys(self):
         return {r["key"] for r in self._all("SELECT key FROM games WHERE ignored=1")}
@@ -220,6 +224,68 @@ class Database:
 
     def manual_games(self):
         return self._all("SELECT * FROM games WHERE source='manual'")
+
+    # ------------------------------------------------------- zusammenführen
+    def alias_map(self):
+        """{key eines zusammengeführten Spiels: key des Ziels} – für den Tracker."""
+        return {r["key"]: r["target"] for r in self._all(
+            "SELECT g.key, t.key AS target FROM games g JOIN games t ON t.id = g.merged_into "
+            "WHERE g.merged_into IS NOT NULL")}
+
+    def resolve(self, game_id):
+        """Zusammengeführte Spiele auf ihr Ziel abbilden (None, wenn es das Spiel nicht gibt)."""
+        g = self.game(game_id)
+        if g and g.get("merged_into"):
+            g = self.game(g["merged_into"])
+        return g
+
+    def merge_games(self, source_id, target_id):
+        """Alle Sitzungen und gesehenen Programme von source zu target verschieben.
+
+        Der Eintrag von source bleibt als Verweis erhalten (merged_into), damit das Programm künftig für target
+        zählt. Gibt die Zahl der verschobenen Sitzungen zurück.
+        """
+        if source_id == target_id:
+            raise ValueError("Ein Spiel kann nicht mit sich selbst zusammengeführt werden.")
+        with self.lock:
+            src, dst = self.game(source_id), self.game(target_id)
+            if not src or not dst or src.get("merged_into") or dst.get("merged_into"):
+                raise LookupError("Spiel nicht gefunden")
+            self.conn.execute("BEGIN")
+            try:
+                moved = self.conn.execute("UPDATE sessions SET game_id=? WHERE game_id=?",
+                                          (target_id, source_id)).rowcount
+                self.conn.execute(
+                    "INSERT INTO game_exes(game_id, exe, display, last_seen) "
+                    "SELECT ?, exe, display, last_seen FROM game_exes WHERE game_id=? "
+                    "ON CONFLICT(game_id, exe) DO UPDATE SET last_seen=MAX(COALESCE(last_seen, 0), "
+                    "COALESCE(excluded.last_seen, 0))",
+                    (target_id, source_id))
+                self.conn.execute("DELETE FROM game_exes WHERE game_id=?", (source_id,))
+                self._union_overlaps(target_id)
+                # Was schon auf source zeigte, zeigt jetzt direkt auf target (keine Ketten)
+                self.conn.execute("UPDATE games SET merged_into=? WHERE merged_into=?", (target_id, source_id))
+                self.conn.execute("UPDATE games SET merged_into=? WHERE id=?", (target_id, source_id))
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+            return moved
+
+    def _union_overlaps(self, game_id):
+        """Sich überschneidende (abgeschlossene) Sitzungen eines Spiels zu einer zusammenfassen – sonst zählte
+        z. B. die Zeit doppelt, in der Launcher-Ordner und Spielordner (zwei Einträge) gleichzeitig liefen."""
+        rows = self.conn.execute("SELECT id, start, end FROM sessions WHERE game_id=? AND open=0 ORDER BY start, id",
+                                 (game_id,)).fetchall()
+        cur = None
+        for r in rows:
+            if cur is not None and r["start"] < cur["end"]:
+                if r["end"] > cur["end"]:
+                    cur["end"] = r["end"]
+                    self.conn.execute("UPDATE sessions SET end=? WHERE id=?", (cur["end"], cur["id"]))
+                self.conn.execute("DELETE FROM sessions WHERE id=?", (r["id"],))
+            else:
+                cur = {"id": r["id"], "end": r["end"]}
 
     # --------------------------------------------------------------- sessions
     def start_session(self, game_id, now):
@@ -262,6 +328,25 @@ class Database:
     def delete_open_sessions(self):
         self._run("DELETE FROM sessions WHERE open=1")
 
+    def session(self, session_id):
+        return self._one("SELECT * FROM sessions WHERE id=?", (session_id,))
+
+    def overlapping_session(self, game_id, start, end, exclude_id=None):
+        """Eine andere Sitzung desselben Spiels, die sich mit [start, end) überschneidet – sonst None."""
+        return self._one(
+            "SELECT * FROM sessions WHERE game_id=? AND start < ? AND end > ? AND id IS NOT ? LIMIT 1",
+            (game_id, int(end), int(start), exclude_id))
+
+    def add_session(self, game_id, start, end):
+        cur = self._run("INSERT INTO sessions(game_id, start, end, open) VALUES(?,?,?,0)",
+                        (game_id, int(start), int(end)))
+        return cur.lastrowid
+
+    def update_session(self, session_id, start, end):
+        cur = self._run("UPDATE sessions SET start=?, end=? WHERE id=? AND open=0",
+                        (int(start), int(end), session_id))
+        return cur.rowcount > 0
+
     def delete_session(self, session_id):
         cur = self._run("DELETE FROM sessions WHERE id=? AND open=0", (session_id,))
         return cur.rowcount > 0
@@ -284,10 +369,28 @@ class Database:
             raise ValueError(column)
         self._run(f"UPDATE games SET {column}=? WHERE id=?", (value, game_id))
 
+    def top_game_ids(self, limit):
+        """IDs der Spiele mit der meisten Spielzeit (nicht ausgeschlossen) – absteigend, bei Gleichstand nach ID."""
+        return [r["game_id"] for r in self._all(
+            "SELECT s.game_id, SUM(s.end - s.start) AS t FROM sessions s JOIN games g ON g.id = s.game_id "
+            "WHERE g.ignored=0 GROUP BY s.game_id ORDER BY t DESC, s.game_id LIMIT ?", (int(limit),))]
+
+    def backup_to(self, path):
+        """Konsistente Kopie der Datenbank (auch während NovaTally schreibt) – atomar nach path."""
+        path = str(path)
+        tmp = path + ".tmp"
+        with self.lock:
+            dest = sqlite3.connect(tmp)
+            try:
+                self.conn.backup(dest)
+            finally:
+                dest.close()
+        os.replace(tmp, path)
+
     def games_without_icon(self):
         """Gespielte Spiele ohne Programmsymbol, deren EXE sich finden lassen könnte."""
         return self._all(
-            "SELECT * FROM games g WHERE g.icon_v IS NULL AND g.ignored=0 "
+            "SELECT * FROM games g WHERE g.icon_v IS NULL AND g.ignored=0 AND g.merged_into IS NULL "
             "AND (g.key LIKE 'exe:%' OR g.path IS NOT NULL) "
             "AND EXISTS (SELECT 1 FROM sessions s WHERE s.game_id=g.id) ORDER BY g.id"
         )

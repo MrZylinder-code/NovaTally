@@ -52,9 +52,9 @@ Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Win
 | Ansicht | Inhalt |
 |---|---|
 | **Übersicht** | „Jetzt im Spiel“ mit Live-Timer, Heute/Woche/Monat/Gesamt, Serien, Verlauf (7 T / 30 T / 90 T / 1 J / Gesamt), Top-Spiele, „Wann spielst du?“, Aktivitäts-Kalender |
-| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild), Suche und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Monatsverlauf und allen Sitzungen (einzeln löschbar). Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben oder es ausblenden |
-| **Verlauf** | Alle Sitzungen nach Tagen mit Tagessumme |
-| **Einstellungen** | Autostart, Pause, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Datenordner, erkannte Bibliotheken |
+| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild), Suche und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Monatsverlauf und allen Sitzungen (einzeln löschbar). Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
+| **Verlauf** | Alle Sitzungen nach Tagen mit Tagessumme; jede Sitzung lässt sich bearbeiten oder löschen |
+| **Einstellungen** | Autostart, Pause, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Sicherungen, Datenordner, erkannte Bibliotheken |
 
 - **NovaTally hat ein eigenes Fenster.** Schließen (X) versteckt es nur, das Tracking läuft im Tray weiter.
   Doppelklick auf das Tray-Symbol (oder ein erneuter Start der App) holt dasselbe Fenster wieder nach vorne –
@@ -89,8 +89,22 @@ Zwischenstand. Schläft der PC, endet die Sitzung beim Einschlafen. Läuft das S
 beginnt eine neue Sitzung.
 
 **Wo liegen meine Daten? Wie mache ich ein Backup?**
-In `%APPDATA%\NovaTally\novatally.db` (in die Adressleiste des Explorers eingeben). Für ein Backup NovaTally beenden
-und die Datei kopieren. Zusätzlich gibt es den CSV-Export unter *Einstellungen*.
+In `%APPDATA%\NovaTally\novatally.db` (in die Adressleiste des Explorers eingeben). NovaTally sichert die Datei
+einmal am Tag automatisch in den Unterordner `backups` (die letzten 14 bleiben); *Einstellungen → Daten → Jetzt
+sichern* sichert sofort. Zusätzlich gibt es den CSV-Export unter *Einstellungen*.
+
+**Wie spiele ich eine Sicherung zurück?**
+NovaTally über das Tray-Symbol beenden, in `%APPDATA%\NovaTally` die Dateien `novatally.db`, `novatally.db-wal`
+und `novatally.db-shm` wegschieben, die gewünschte Datei aus `backups` hierher kopieren, in `novatally.db`
+umbenennen und NovaTally wieder starten.
+
+**Ein Spiel steht doppelt in der Liste.**
+Das passiert z. B., wenn ein Spiel ohne Steam auf eine andere Platte umzieht. Auf der Seite des überzähligen
+Eintrags *Zusammenführen …* wählen und das andere Spiel aussuchen: Alle Sitzungen wandern mit, und künftig zählt
+das Spiel von beiden Orten für denselben Eintrag. Vorher legt NovaTally automatisch eine Sicherung an.
+
+**Ich habe ohne NovaTally gespielt (oder eine Sitzung ist falsch).**
+Auf der Seite des Spiels *Sitzung nachtragen* wählen. Vorhandene Sitzungen korrigierst du mit dem Stift-Symbol.
 
 **Das Fenster öffnet sich im Browser statt als eigenes Fenster.**
 Das eigene Fenster nutzt Microsoft **WebView2**, das in Windows 10/11 bereits eingebaut ist. Fehlt es ausnahmsweise,
@@ -135,6 +149,7 @@ novatally/app.py       Einzelinstanz, DB, Tracker, Server, Tray, Fenster  (--dem
 novatally/window.py    eigenes Fenster (pywebview + WebView2), Schließen = Verstecken
 novatally/updater.py   Update-Suche und -Installation (Releases bzw. git pull)
 novatally/db.py        SQLite-Schema und Zugriffe (WAL, eine Verbindung + Lock)
+novatally/backup.py    tägliche Sicherung der Datenbank (Ordner backups, die letzten 14)
 novatally/library.py   Spielebibliotheken erkennen
 novatally/tracker.py   Prozess-Abfrage (psutil) und Sitzungslogik
 novatally/stats.py     Auswertungen (Tagesaufteilung über Mitternacht, Serien, Verlauf …)

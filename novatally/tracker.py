@@ -27,9 +27,15 @@ IGNORED_EXE_PARTS = (
 )
 
 
+# Einträge mit „.exe“ sind vollständige Dateinamen und müssen genau passen (sonst würde z. B. „steam.exe“ auch
+# „…steam.exe“ treffen); alle anderen sind Wortteile, die irgendwo im Dateinamen vorkommen dürfen.
+_IGNORED_NAMES = frozenset(p for p in IGNORED_EXE_PARTS if p.endswith(".exe"))
+_IGNORED_PARTS = tuple(p for p in IGNORED_EXE_PARTS if not p.endswith(".exe"))
+
+
 def is_ignored_exe(exe_or_name):
     base = os.path.basename(exe_or_name or "").lower()
-    return any(part in base for part in IGNORED_EXE_PARTS)
+    return base in _IGNORED_NAMES or any(part in base for part in _IGNORED_PARTS)
 
 
 class PsutilSource:
@@ -90,6 +96,7 @@ class Tracker:
         self.prefixes = []        # [(normierter Ordner mit Trenner, LibraryEntry)], längste zuerst
         self.manual = {}          # normierter EXE-Pfad -> (key, name)
         self.manual_names = {}    # EXE-Dateiname -> (key, name) für Prozesse ohne lesbaren Pfad
+        self.only = {}            # key -> EXE-Dateiname, wenn bei einem Spiel nur dieses Programm zählt
         self.entries = []
         self.last_scan = None
         self.last_tick = None
@@ -101,6 +108,26 @@ class Tracker:
     def force_rescan(self):
         with self.lock:
             self.last_scan = None
+
+    def reset_matches(self):
+        """Zuordnungen neu berechnen (z. B. nachdem „Was zählt als Spielzeit?“ geändert wurde)."""
+        with self.lock:
+            self.match_cache.clear()
+
+    def rekey(self, old_key, new_key):
+        """Nach dem Zusammenführen: laufende Sitzung von old_key unter new_key weiterführen (nicht neu starten)."""
+        with self.lock:
+            a = self.active.pop(old_key, None)
+            if a is None:
+                return
+            if new_key in self.active:  # beide liefen gleichzeitig – die Sitzung des Ziels zählt weiter
+                self.db.end_session(a["session_id"], self.clock())
+                return
+            game = self.db.game_by_key(new_key)
+            if game:
+                a["game_id"] = game["id"]
+            self.active[new_key] = a
+            self.match_cache.clear()
 
     def _load_library(self, now):
         extra = self.db.get_setting("extra_folders", []) or []
@@ -131,10 +158,11 @@ class Tracker:
             if n in self.manual:
                 key, gname = self.manual[n]
                 return (key, gname, "manual", None, exe)
-            if is_ignored_exe(n):
-                return None
             for prefix, e in self.prefixes:
                 if n.startswith(prefix):
+                    # Launcher, Installer & Co. nie zählen – außer der Nutzer hat genau dieses Programm gewählt
+                    if is_ignored_exe(n) and os.path.basename(n).lower() != self.only.get(e.key):
+                        return None
                     return (e.key, e.name, e.source, e.appid, e.folder)
             return None
         if name and name.lower() in self.manual_names:
@@ -160,6 +188,13 @@ class Tracker:
 
             found, found_exe = {}, {}
             only = self.db.only_exe_map()  # Spiele, bei denen nur ein bestimmtes Programm zählt
+            alias = self.db.alias_map()    # zusammengeführte Spiele -> Ziel
+            for old_key, target_key in alias.items():  # „nur dieses Programm“ des Ziels gilt auch für die alten Ordner
+                if target_key in only and old_key not in only:
+                    only[old_key] = only[target_key]
+            if only != self.only:
+                self.only = only
+                self.match_cache.clear()
             for pid, name, exe in self.source.snapshot():
                 ck = (pid, exe or name)
                 if ck in self.match_cache:
@@ -169,6 +204,8 @@ class Tracker:
                     self.match_cache[ck] = m
                 if not m:
                     continue
+                if m[0] in alias:  # z. B. Spiel in neuen Ordner verschoben und mit dem alten zusammengeführt
+                    m = (alias[m[0]],) + m[1:]
                 display = os.path.basename(exe or name or "")
                 base = display.lower()
                 self._note_exe(m[0], base, display, now)

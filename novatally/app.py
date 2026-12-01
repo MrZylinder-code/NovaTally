@@ -16,7 +16,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import APP_NAME, __version__, autostart, demo, library, updater, window
+from . import APP_NAME, __version__, autostart, backup, demo, library, updater, window
 from .config import IS_WINDOWS, PORT, data_dir, legacy_data_dir, migrate_legacy_db
 from .db import Database
 from .server import AppContext, start_server
@@ -364,6 +364,7 @@ def main(argv=None):
         if stopped.is_set():
             return
         stopped.set()
+        stop.set()  # Hintergrund-Threads (z. B. Sicherung) anhalten
         log.info("NovaTally wird beendet")
         if tracker is not None:
             tracker.stop()
@@ -372,6 +373,10 @@ def main(argv=None):
 
     # Fenster beim Start zeigen? Beim Windows-Start (Autostart) nicht – außer beim allerersten Mal.
     show_at_start = not args.headless and (not args.autostart or first_run)
+
+    # ---- Tägliche Sicherung der Datenbank (Ordner „backups“ neben novatally.db)
+    if not args.demo:
+        backup.start_daily(db, stop)
 
     # ---- Optional: beim Start nach Updates suchen (standardmäßig aus)
     if not args.demo and db.get_setting("update_auto", False):

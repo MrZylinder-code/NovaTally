@@ -205,27 +205,36 @@ function ttRow(color, label, value) {
 
 /* ================================================================ Modal & Toast */
 const modal = $('#modal');
-function openModal({ title, text = '', value = null, okLabel = 'OK', danger = false }) {
+/* fields: HTML mit Eingabefeldern (name="…") – dann liefert der Dialog {name: wert} bzw. null. */
+function openModal({ title, text = '', value = null, fields = null, okLabel = 'OK', danger = false }) {
   $('#modal-title').textContent = title;
   $('#modal-text').textContent = text;
   $('#modal-text').style.display = text ? '' : 'none';
   const input = $('#modal-input');
   input.style.display = value === null ? 'none' : '';
   input.value = value || '';
+  const box = $('#modal-fields');
+  box.innerHTML = fields || '';
+  box.style.display = fields ? '' : 'none';
   const ok = $('#modal-ok');
   ok.textContent = okLabel;
   ok.className = 'btn ' + (danger ? 'danger' : 'primary');
   modal.returnValue = '';
   return new Promise(resolve => {
-    const onKey = ev => { if (ev.key === 'Enter') { ev.preventDefault(); modal.close('ok'); } };
+    const onKey = ev => { if (ev.key === 'Enter' && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); modal.close('ok'); } };
     input.addEventListener('keydown', onKey);
+    box.addEventListener('keydown', onKey);
     modal.addEventListener('close', () => {
       input.removeEventListener('keydown', onKey);
+      box.removeEventListener('keydown', onKey);
       const okd = modal.returnValue === 'ok';
-      resolve(value === null ? okd : (okd ? input.value.trim() : null));
+      if (fields) resolve(okd ? Object.fromEntries($$('[name]', box).map(el => [el.name, el.value])) : null);
+      else resolve(value === null ? okd : (okd ? input.value.trim() : null));
     }, { once: true });
     modal.showModal();
-    if (value !== null) { input.focus(); input.select(); } else ok.focus();
+    const first = fields && $('[name]', box);
+    if (first) first.focus();
+    else if (value !== null) { input.focus(); input.select(); } else ok.focus();
   });
 }
 let toastTimer = null;
@@ -640,6 +649,7 @@ async function renderGame(id) {
           <button class="btn small" id="btn-cover">Bild ändern</button>
           ${g.cover ? '<button class="btn small" id="btn-cover-reset">Eigenes Bild entfernen</button>' : ''}
           <input type="file" id="cover-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <button class="btn small" id="btn-merge">Zusammenführen …</button>
           <button class="btn small" id="btn-ignore">${g.ignored ? 'Wieder erfassen' : 'Ausschließen'}</button>
         </div>
       </div></div></div>
@@ -653,11 +663,11 @@ async function renderGame(id) {
     </div>
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
-    <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt</div></div>
+    <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt · <button class="btn small ghost" id="btn-add-session">Sitzung nachtragen</button></div></div>
       ${g.sessions_list.length ? `<table class="table"><thead><tr><th>Datum</th><th>Uhrzeit</th><th class="r">Dauer</th><th class="act"></th></tr></thead><tbody>
       ${g.sessions_list.map(s => `<tr><td>${esc(fmtDate(s.start, true))}</td><td>${fmtTime(s.start)} – ${s.open ? '<span class="live-tag">läuft</span>' : fmtTime(s.end)}</td>
         <td class="r">${esc(fmtDur(s.end - s.start))}</td>
-        <td class="act">${s.open ? '' : `<button class="icon-btn" data-del="${s.id}" title="Sitzung löschen" aria-label="Sitzung löschen">${TRASH}</button>`}</td></tr>`).join('')}
+        <td class="act">${sessionButtons(s)}</td></tr>`).join('')}
       </tbody></table>` : '<div class="empty">Keine Sitzungen.</div>'}
     </div></div>`;
   wireCovers(main);
@@ -694,8 +704,68 @@ async function renderGame(id) {
     await act(() => api(`game/${g.id}/ignore`, { ignored: !g.ignored }), g.ignored ? 'Wird wieder erfasst' : 'Ausgeschlossen');
     if (g.ignored) route(); else location.hash = '#/spiele';
   });
+  $('#btn-merge').addEventListener('click', () => mergeGame(g));
+  $('#btn-add-session').addEventListener('click', () => addSession(g));
   wireDeletes(main);
+  wireEdits(main);
   wireCountCard(g);
+}
+
+/* Zwei Einträge für dasselbe Spiel (z. B. nach Umzug auf eine andere Platte) zu einem machen */
+async function mergeGame(g) {
+  const others = (await act(() => api('games')) || []).filter(x => x.id !== g.id)
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (!others.length) { toast('Es gibt kein anderes Spiel zum Zusammenführen.', true); return; }
+  const r = await openModal({
+    title: 'Mit einem anderen Spiel zusammenführen',
+    text: `Alle Sitzungen von „${g.name}“ wandern zum gewählten Spiel, und „${g.name}“ verschwindet aus der Liste. Startest du es wieder, zählt die Zeit für das gewählte Spiel. Vorher legt NovaTally automatisch eine Sicherung an.`,
+    fields: `<label>Zusammenführen mit<select name="into">${others.map(x => `<option value="${x.id}">${esc(x.name)} (${esc(fmtHours(x.seconds))})</option>`).join('')}</select></label>`,
+    okLabel: 'Zusammenführen', danger: true,
+  });
+  if (!r) return;
+  const res = await act(() => api(`game/${g.id}/merge`, { into: +r.into }), 'Zusammengeführt');
+  if (res) location.hash = '#/spiele/' + res.id;
+}
+
+/* Sitzungen nachtragen und bearbeiten – Zeiten als <input type="datetime-local"> (lokale Zeit) */
+function toLocalInput(ts) {
+  const d = new Date(ts * 1000);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fromLocalInput(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() / 1000 : NaN;
+}
+function sessionFields(start, end) {
+  const max = toLocalInput(nowSec());
+  return `<label>Start<input type="datetime-local" name="start" value="${start ? toLocalInput(start) : ''}" max="${max}"></label>
+    <label>Ende<input type="datetime-local" name="end" value="${end ? toLocalInput(end) : ''}" max="${max}"></label>`;
+}
+async function askSessionTimes(title, start, end, okLabel) {
+  const r = await openModal({ title, fields: sessionFields(start, end), okLabel });
+  if (!r) return null;
+  const s = fromLocalInput(r.start), e = fromLocalInput(r.end);
+  if (!isFinite(s) || !isFinite(e)) { toast('Bitte Start und Ende angeben.', true); return null; }
+  return { start: s, end: e };
+}
+async function addSession(g) {
+  const end = Math.floor(nowSec() / 60) * 60;
+  const t = await askSessionTimes(`Sitzung nachtragen – ${g.name}`, end - 3600, end, 'Nachtragen');
+  if (!t) return;
+  if (await act(() => api('session/add', { game_id: g.id, start: t.start, end: t.end }), 'Sitzung nachgetragen')) route();
+}
+const PENCIL = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+function sessionButtons(s) {
+  if (s.open) return '';
+  return `<span class="act-btns"><button class="icon-btn edit" data-edit="${s.id}" data-start="${s.start}" data-end="${s.end}" title="Sitzung bearbeiten" aria-label="Sitzung bearbeiten">${PENCIL}</button><button class="icon-btn" data-del="${s.id}" title="Sitzung löschen" aria-label="Sitzung löschen">${TRASH}</button></span>`;
+}
+function wireEdits(root) {
+  $$('[data-edit]', root).forEach(b => b.addEventListener('click', async ev => {
+    ev.preventDefault();
+    const t = await askSessionTimes('Sitzung bearbeiten', +b.dataset.start, +b.dataset.end, 'Speichern');
+    if (!t) return;
+    if (await act(() => api(`session/${b.dataset.edit}/edit`, t), 'Sitzung geändert')) route();
+  }));
 }
 
 /* „Was zählt als Spielzeit?“ – alle Programme im Spielordner oder nur das eigentliche Spiel */
@@ -764,13 +834,14 @@ async function renderHistory() {
         <div class="name">${esc(s.game.name)}</div>
         <div class="time">${fmtTime(s.start)} – ${s.open ? '<span class="live-tag">läuft</span>' : fmtTime(s.end) + ' Uhr'}</div>
         <div class="dur">${esc(fmtDur(s.end - s.start))}</div>
-        <div>${s.open ? '' : `<button class="icon-btn" data-del="${s.id}" title="Sitzung löschen" aria-label="Sitzung löschen">${TRASH}</button>`}</div>
+        <div>${sessionButtons(s)}</div>
       </a>`).join('')}</div>`).join('')
       : '<div class="card empty">Noch keine Sitzungen. Starte ein Spiel – NovaTally erkennt es automatisch.</div>'}
     ${sessions.length >= state.historyLimit ? '<div style="text-align:center"><button class="btn" id="more">Ältere Sitzungen laden</button></div>' : ''}
   </div>`;
   wireCovers(main);
   wireDeletes(main);
+  wireEdits(main);
   const more = $('#more');
   if (more) more.addEventListener('click', () => { state.historyLimit += 300; renderHistory(); });
 }
@@ -824,6 +895,7 @@ async function renderSettings() {
         </div>
         <div class="card"><div class="card-head"><h2>Daten</h2></div>
           <div class="set-row"><div><div class="t">CSV-Export</div><div class="d">Alle Sitzungen als Tabelle (Excel-kompatibel).</div></div><button class="btn" id="export">Exportieren</button></div>
+          <div class="set-row"><div style="min-width:0"><div class="t">Sicherungen</div><div class="d" id="backup-info">${backupText(st.backup)}</div><div class="path">${esc(st.backup.dir)}</div></div><button class="btn" id="backup-now">Jetzt sichern</button></div>
           <div class="set-row"><div style="min-width:0"><div class="t">Datenordner</div><div class="path">${esc(st.data_dir)}</div></div></div>
           <div class="set-row"><div><div class="t">Datenschutz</div><div class="d">Alles bleibt lokal auf diesem PC. Aus dem Internet kommen nur Steam-Coverbilder und – wenn du danach suchst – Updates von GitHub.</div></div></div>
         </div>
@@ -884,6 +956,10 @@ async function renderSettings() {
       ${p.tracked ? '' : `<button class="btn small" data-proc="${i}">Hinzufügen</button>`}</div>`).join('') : '<div class="muted">Keine passenden Programme gefunden.</div>';
     $$('[data-proc]', box).forEach(b => b.addEventListener('click', () => { const p = r.processes[+b.dataset.proc]; addGame(p.exe, p.title); }));
   });
+  $('#backup-now').addEventListener('click', async () => {
+    const r = await act(() => api('backup', {}), 'Sicherung angelegt');
+    if (r) $('#backup-info').innerHTML = backupText(r.backup);
+  });
   $('#export').addEventListener('click', async () => {
     try {
       const res = await fetch('/api/export.csv', { headers: { 'X-NovaTally': '1' } });
@@ -899,6 +975,11 @@ async function renderSettings() {
       toast('CSV-Datei wird heruntergeladen');
     } catch (e) { toast(e.message, true); }
   });
+}
+
+function backupText(b) {
+  const last = b.last ? `Letzte: ${esc(fmtDate(b.last, true))}, ${fmtTime(b.last)} Uhr` : 'Noch keine Sicherung';
+  return `Einmal täglich automatisch, die letzten ${b.keep} bleiben erhalten. ${last} (${b.count} vorhanden).`;
 }
 
 /* ================================================================ Kopie statt Installation */

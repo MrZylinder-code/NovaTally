@@ -45,8 +45,13 @@ def color_slots(sessions):
     totals = defaultdict(float)
     for s in sessions:
         totals[s["game_id"]] += s["end"] - s["start"]
-    ranked = sorted(totals, key=lambda g: -totals[g])[:TOP_SLOTS]
+    ranked = sorted(totals, key=lambda g: (-totals[g], g))[:TOP_SLOTS]
     return {gid: i + 1 for i, gid in enumerate(ranked)}
+
+
+def color_slots_db(db):
+    """Wie color_slots, aber per SQL – ohne alle Sitzungen zu laden (für häufige Abfragen wie /api/status)."""
+    return {gid: i + 1 for i, gid in enumerate(db.top_game_ids(TOP_SLOTS))}
 
 
 def _now(now):
@@ -266,11 +271,11 @@ def games_list(db, now=None):
 
 def game_detail(db, game_id, now=None):
     now = _now(now)
-    g = db.game(game_id)
+    g = db.resolve(game_id)  # zusammengeführtes Spiel -> Ziel
     if not g:
         return None
-    all_sessions = db.all_sessions()
-    slots = color_slots(all_sessions)
+    game_id = g["id"]
+    slots = color_slots_db(db)
     sessions = db.game_sessions(game_id)
     durations = [_session_end(s, now) - s["start"] for s in sessions]
     total = sum(durations)
@@ -310,7 +315,7 @@ def game_detail(db, game_id, now=None):
 
 def sessions_list(db, limit=300, now=None):
     now = _now(now)
-    slots = color_slots(db.all_sessions())
+    slots = color_slots_db(db)
     out = []
     for s in db.recent_sessions(limit):
         out.append({
@@ -322,7 +327,7 @@ def sessions_list(db, limit=300, now=None):
 
 def status_running(db, now=None):
     now = _now(now)
-    slots = color_slots(db.all_sessions())
+    slots = color_slots_db(db)
     running = [
         dict(_game_info(s, slots), start=s["start"], session_id=s["id"]) for s in db.open_sessions()
     ]
