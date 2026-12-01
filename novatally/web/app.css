@@ -321,6 +321,13 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .tile .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .tile .hours { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .tile .last { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.tile .prior { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prior-card { display: flex; align-items: center; gap: 22px; }
+.prior-card .prior-val { flex: none; }
+.prior-card .label { color: var(--muted); font-size: 12px; }
+.prior-card .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.prior-card .d { color: var(--text-2); font-size: 13px; }
+.row-btns { display: flex; gap: 8px; flex: none; }
 .tile .swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 6px; }
 
 /* Detail */

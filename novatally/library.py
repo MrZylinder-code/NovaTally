@@ -147,12 +147,17 @@ def parse_acf(text):
     return out
 
 
+def find_steam_path():
+    """Steam-Ordner aus der Registry (None, wenn Steam fehlt oder nicht Windows)."""
+    if not IS_WINDOWS:
+        return None
+    key = _reg_open("HKEY_CURRENT_USER", r"Software\Valve\Steam")
+    return (_reg_value(key, "SteamPath") if key else None) or None
+
+
 def steam_games(steam_path=None):
     if steam_path is None:
-        if not IS_WINDOWS:
-            return []
-        key = _reg_open("HKEY_CURRENT_USER", r"Software\Valve\Steam")
-        steam_path = _reg_value(key, "SteamPath") if key else None
+        steam_path = find_steam_path()
         if not steam_path:
             return []
     steam_path = os.path.normpath(steam_path)
@@ -182,6 +187,125 @@ def steam_games(steam_path=None):
             folder = os.path.join(lib, "steamapps", "common", installdir)
             out.append(LibraryEntry(folder, f"steam:{appid}", name, "steam", appid))
     return out
+
+
+# ------------------------------------------------- Steam: Spielzeit von vorher
+_VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|(\{)|(\})|(//[^\n]*)|([^\s{}"]+)')
+_VDF_ESCAPES = {"n": "\n", "t": "\t"}
+
+
+def parse_vdf(text):
+    """Text-VDF (Valve KeyValues) in verschachtelte dicts lesen – tolerant gegenüber kaputten Dateien.
+
+    Werte bleiben Text. Kommentare (//) und Bedingungen wie [$WIN32] werden übersprungen;
+    doppelte Blöcke werden zusammengeführt, bei doppelten Werten gilt der letzte.
+    """
+    root = {}
+    stack = [root]
+    key = None
+    for m in _VDF_TOKEN.finditer(text):
+        quoted, opened, closed, comment, bare = m.groups()
+        if comment is not None:
+            continue
+        if opened:
+            node = stack[-1].get(key) if key is not None else None
+            if not isinstance(node, dict):
+                node = {}
+                if key is not None:
+                    stack[-1][key] = node
+            stack.append(node)
+            key = None
+        elif closed:
+            if len(stack) > 1:
+                stack.pop()
+            key = None
+        else:
+            if quoted is None:
+                if bare.startswith("[") and bare.endswith("]"):
+                    continue  # Bedingung, z. B. [$WIN32]
+                token = bare
+            else:
+                token = re.sub(r"\\(.)", lambda e: _VDF_ESCAPES.get(e.group(1), e.group(1)), quoted)
+            if key is None:
+                key = token
+            else:
+                stack[-1][key] = token
+                key = None
+    return root
+
+
+def _ci(node, name):
+    """Eintrag eines VDF-Blocks ohne Rücksicht auf Groß-/Kleinschreibung (Steam schreibt mal „apps“, mal „Apps“)."""
+    if not isinstance(node, dict):
+        return None
+    if name in node:
+        return node[name]
+    low = name.lower()
+    for k, v in node.items():
+        if k.lower() == low:
+            return v
+    return None
+
+
+def _find_apps(node, depth=0):
+    """Ersatzweise: den ersten Block „apps“ irgendwo in der Datei suchen."""
+    if not isinstance(node, dict) or depth > 8:
+        return None
+    for k, v in node.items():
+        if k.lower() == "apps" and isinstance(v, dict):
+            return v
+    for v in node.values():
+        found = _find_apps(v, depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+def steam_app_playtimes(cfg):
+    """{appid: Minuten} aus einer gelesenen localconfig.vdf (Feld „Playtime“ je App)."""
+    node = cfg
+    for part in ("UserLocalConfigStore", "Software", "Valve", "Steam", "apps"):
+        node = _ci(node, part)
+    if not isinstance(node, dict):
+        node = _find_apps(cfg) or {}
+    out = {}
+    for appid, data in node.items():
+        if not appid.isdigit():
+            continue
+        try:
+            minutes = int(str(_ci(data, "Playtime")).strip())
+        except ValueError:
+            continue
+        if minutes > 0:
+            out[appid] = minutes
+    return out
+
+
+def steam_playtimes(steam_path=None):
+    """Steam-Spielzeit je App in Minuten – nur aus der lokalen Datei userdata/<id>/config/localconfig.vdf.
+
+    Mehrere Steam-Konten: Es zählt das Konto mit der zuletzt geänderten Datei. None, wenn keine Datei da ist.
+    """
+    if steam_path is None:
+        steam_path = find_steam_path()
+        if not steam_path:
+            return None
+    newest, newest_time = None, None
+    for f in glob.glob(os.path.join(os.path.normpath(steam_path), "userdata", "*", "config", "localconfig.vdf")):
+        try:
+            t = os.path.getmtime(f)
+        except OSError:
+            continue
+        if newest_time is None or t > newest_time:
+            newest, newest_time = f, t
+    if newest is None:
+        return None
+    try:
+        with open(newest, encoding="utf-8", errors="replace") as fh:
+            return steam_app_playtimes(parse_vdf(fh.read()))
+    except OSError:
+        log.exception("Steam-Spielzeit konnte nicht gelesen werden")
+        return None
 
 
 # ----------------------------------------------------------------------- Epic

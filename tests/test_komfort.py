@@ -15,7 +15,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from novatally import stats, tray  # noqa: E402
+import os  # noqa: E402
+import sqlite3  # noqa: E402
+
+from novatally import library, stats, tray  # noqa: E402
 from novatally.db import Database  # noqa: E402
 from novatally.server import AppContext, start_server  # noqa: E402
 
@@ -320,6 +323,118 @@ class WochenrueckblickApiTest(ApiBasis):
         self.assertEqual(self.req("/api/settings", {"weekly_review": False})[1]["weekly_review"], False)
         w = self.req("/api/weekly")[1]
         self.assertEqual((w["enabled"], w["due"]), (False, False))
+
+
+LOCALCONFIG = """"UserLocalConfigStore"
+{
+	"Software" { "Valve" { "Steam" {
+		"apps"
+		{
+			"730" { "LastPlayed" "1700000000" "Playtime" "600" "Playtime2wks" "60" "cloud" { "quota" "1" } }
+			"440" { "playtime" "30" }
+			"228980" { "Playtime" "999" }
+			"20" { "Playtime" "0" }
+		}
+	} } }
+}
+"""
+
+
+class SteamSpielzeitTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.steam = Path(self.tmp.name) / "Steam"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, account, text, mtime):
+        f = self.steam / "userdata" / account / "config" / "localconfig.vdf"
+        f.parent.mkdir(parents=True)
+        f.write_text(text, encoding="utf-8")
+        os.utime(f, (mtime, mtime))
+
+    def test_verschachtelt_und_gross_klein(self):
+        self.write("111", LOCALCONFIG, NOW)
+        self.assertEqual(library.steam_playtimes(str(self.steam)), {"730": 600, "440": 30, "228980": 999})
+
+    def test_fehlende_datei(self):
+        self.assertIsNone(library.steam_playtimes(str(self.steam)))
+
+    def test_neuestes_konto_zaehlt(self):
+        self.write("111", LOCALCONFIG, NOW - 1000)
+        self.write("222", '"UserLocalConfigStore" { "software" { "valve" { "steam" { "Apps" { "570" { "Playtime" "5" } } } } } }', NOW)
+        self.assertEqual(library.steam_playtimes(str(self.steam)), {"570": 5})
+
+    def test_kaputte_datei_wirft_nicht(self):
+        self.assertEqual(library.steam_app_playtimes(library.parse_vdf('"a" { "apps" { "1" { "Playtime" "x" ')), {})
+
+
+class VorherGespieltTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self.tmp.name) / "t.db")
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_keine_doppelzaehlung(self):
+        g = self.db.get_or_create_game("steam:730", "CS2", "steam", "730")
+        self.db.add_session(g["id"], NOW - 7200, NOW - 3600)       # 1 h von NovaTally gezählt
+        r = self.db.import_prior_times("steam", {"steam:730": 600 * 60, "steam:440": 1800}, NOW)
+        self.assertEqual((r["stored"], r["known"]), (2, 1))
+        self.assertEqual(self.db.prior_detail(g["id"])["seconds"], 9 * 3600)   # 10 h − 1 h
+        self.db.add_session(g["id"], NOW - 3000, NOW - 1200)       # weiter gespielt, Steam zählt mit
+        self.db.import_prior_times("steam", {"steam:730": 630 * 60}, NOW)  # wiederholt
+        self.assertEqual(self.db.prior_detail(g["id"])["seconds"], 630 * 60 - 3600 - 1800)
+        self.assertEqual(self.db.prior_info("steam")["count"], 1)  # ersetzt, nicht addiert
+        self.db.import_prior_times("steam", {"steam:730": 60}, NOW)       # weniger als gezählt -> 0
+        self.assertIsNone(self.db.prior_detail(g["id"]))
+        # Statistik bleibt unverändert, Anzeige getrennt
+        self.db.import_prior_times("steam", {"steam:730": 100 * 3600}, NOW)
+        d = stats.game_detail(self.db, g["id"], now=NOW)
+        self.assertEqual(d["seconds"], 3600 + 1800)
+        self.assertEqual(next(x for x in stats.games_list(self.db, NOW) if x["id"] == g["id"])["prior"],
+                         100 * 3600 - 5400)
+
+    def test_alte_datenbank(self):
+        path = Path(self.tmp.name) / "alt.db"
+        con = sqlite3.connect(path)
+        con.executescript(
+            "CREATE TABLE games (id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, name TEXT NOT NULL, "
+            "source TEXT NOT NULL DEFAULT '', appid TEXT, path TEXT, ignored INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);"
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, start INTEGER NOT NULL, "
+            "end INTEGER NOT NULL, open INTEGER NOT NULL DEFAULT 0);"
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);"
+            "INSERT INTO games VALUES (1, 'steam:730', 'CS2', 'steam', '730', NULL, 0, 0);"
+            "INSERT INTO sessions VALUES (1, 1, 1000, 4600, 0);"
+            "INSERT INTO settings VALUES ('theme', '\"light\"');")
+        con.commit()
+        con.close()
+        db = Database(path)
+        try:
+            self.assertEqual(db.get_setting("theme"), "light")
+            self.assertEqual(db.game_seconds(1), 3600)
+            db.import_prior_times("steam", {"steam:730": 7200}, NOW)
+            self.assertEqual(db.prior_detail(1)["seconds"], 3600)
+        finally:
+            db.close()
+
+
+class SteamApiTest(ApiBasis):
+    def test_import_und_entfernen(self):
+        steam = Path(self.tmp.name) / "Steam"
+        self.ctx.steam_path = str(steam)
+        self.assertEqual(self.req("/api/steam/import", {})[0], 404)   # keine Datei
+        f = steam / "userdata" / "1" / "config" / "localconfig.vdf"
+        f.parent.mkdir(parents=True)
+        f.write_text(LOCALCONFIG, encoding="utf-8")
+        status, r = self.req("/api/steam/import", {})
+        self.assertEqual((status, r["stored"]), (200, 2))             # 228980 (Redistributables) fehlt
+        self.assertEqual(self.req("/api/settings")[1]["steam_import"]["count"], 2)
+        status, r = self.req("/api/steam/import/remove", {})
+        self.assertEqual((status, r["removed"], r["steam_import"]["count"]), (200, 2, 0))
 
 
 if __name__ == "__main__":

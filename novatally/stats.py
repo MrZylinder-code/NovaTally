@@ -260,11 +260,13 @@ def games_list(db, now=None):
         a["sessions"] += 1
         a["last"] = max(a["last"], end)
         a["first"] = min(a["first"], s["start"])
+    prior = db.prior_by_game()  # „vorher gespielt“ (z. B. Steam) – nur Anzeige, zählt nicht in seconds
     out = []
     for g in db.games():
         info = _game_info(g, slots)
         a = agg.get(g["id"], {"seconds": 0, "sessions": 0, "last": None, "first": None})
-        info.update(seconds=round(a["seconds"]), sessions=a["sessions"], last=a["last"], first=a["first"])
+        info.update(seconds=round(a["seconds"]), sessions=a["sessions"], last=a["last"], first=a["first"],
+                    prior=prior.get(g["id"], 0))
         out.append(info)
     return out
 
@@ -299,6 +301,7 @@ def game_detail(db, game_id, now=None):
         exes=[{"exe": e["exe"], "display": e["display"] or e["exe"], "last_seen": e["last_seen"]}
               for e in db.game_exes(game_id)],
         seconds=round(total),
+        prior=db.prior_detail(game_id),  # vorher gespielt (Steam), getrennt von seconds
         session_count=len(sessions),
         average=round(total / len(sessions)) if sessions else 0,
         longest=round(max(durations)) if durations else 0,

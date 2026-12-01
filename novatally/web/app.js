@@ -658,6 +658,7 @@ async function renderGames() {
         <div class="body"><div class="name" title="${esc(g.name)}">${esc(g.name)}</div>
           <div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
           <div class="last"><span class="swatch" style="background:${seriesColor(g.slot)}"></span>${esc(relDay(g.last))}</div></div>
+          ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}
         </div></a>`).join('')
       : `<div class="card empty" style="grid-column:1/-1">${games.length ? 'Kein Spiel passt zur Suche.' : 'Noch keine Spiele erfasst. Starte ein Spiel – NovaTally erkennt es automatisch.'}</div>`;
     wireCovers(grid);
@@ -705,6 +706,7 @@ async function renderGame(id) {
       <div class="card fact"><div class="label">Erstes Mal</div><div class="value">${g.first ? esc(fmtDateShort(g.first)) : '–'}</div></div>
       <div class="card fact"><div class="label">Zuletzt</div><div class="value">${g.last ? esc(fmtDateShort(g.last)) : '–'}</div></div>
     </div>
+    ${priorCardHtml(g)}
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
     <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt · <button class="btn small ghost" id="btn-add-session">Sitzung nachtragen</button></div></div>
@@ -753,6 +755,14 @@ async function renderGame(id) {
   wireDeletes(main);
   wireEdits(main);
   wireCountCard(g);
+}
+
+/* „Vorher gespielt“: Steam-Spielzeit aus der Zeit vor NovaTally – getrennt, zählt nicht in die Statistik */
+function priorCardHtml(g) {
+  if (!g.prior) return '';
+  return `<div class="card prior-card"><div class="prior-val"><div class="label">Vorher gespielt</div><div class="value">${esc(fmtHours(g.prior.seconds))}</div></div>
+    <div class="d">Spielzeit laut Steam aus der Zeit vor NovaTally, übernommen am ${esc(fmtDateShort(g.prior.imported))}.
+      Zusammen mit NovaTally: <b>${esc(fmtHours(g.seconds + g.prior.seconds))}</b>. Statistiken, Diagramme und Verlauf zählen nur die Zeit aus NovaTally.</div></div>`;
 }
 
 /* Zwei Einträge für dasselbe Spiel (z. B. nach Umzug auf eine andere Platte) zu einem machen */
@@ -947,6 +957,9 @@ async function renderSettings() {
         </div>
         <div class="card"><div class="card-head"><h2>Daten</h2></div>
           <div class="set-row"><div><div class="t">CSV-Export</div><div class="d">Alle Sitzungen als Tabelle (Excel-kompatibel).</div></div><button class="btn" id="export">Exportieren</button></div>
+          <div class="set-row"><div><div class="t">Steam-Spielzeit von vorher</div><div class="d" id="steam-info">${steamText(st.steam_import)}</div></div>
+            <div class="row-btns"><button class="btn" id="steam-import" ${st.steam_import.available ? '' : 'disabled'}>Übernehmen</button>
+            <button class="btn ghost" id="steam-remove" ${st.steam_import.count ? '' : 'hidden'}>Entfernen</button></div></div>
           <div class="set-row"><div style="min-width:0"><div class="t">Sicherungen</div><div class="d" id="backup-info">${backupText(st.backup)}</div><div class="path">${esc(st.backup.dir)}</div></div><button class="btn" id="backup-now">Jetzt sichern</button></div>
           <div class="set-row"><div style="min-width:0"><div class="t">Datenordner</div><div class="path">${esc(st.data_dir)}</div></div></div>
           <div class="set-row"><div><div class="t">Datenschutz</div><div class="d">Alles bleibt lokal auf diesem PC. Aus dem Internet kommen nur Steam-Coverbilder und – wenn du danach suchst – Updates von GitHub.</div></div></div>
@@ -1016,6 +1029,23 @@ async function renderSettings() {
       ${p.tracked ? '' : `<button class="btn small" data-proc="${i}">Hinzufügen</button>`}</div>`).join('') : '<div class="muted">Keine passenden Programme gefunden.</div>';
     $$('[data-proc]', box).forEach(b => b.addEventListener('click', () => { const p = r.processes[+b.dataset.proc]; addGame(p.exe, p.title); }));
   });
+  const showSteam = si => {
+    $('#steam-info').innerHTML = steamText(si);
+    $('#steam-remove').hidden = !si.count;
+  };
+  $('#steam-import').addEventListener('click', async () => {
+    const r = await act(() => api('steam/import', {}));
+    if (!r) return;
+    showSteam(r.steam_import);
+    toast(r.stored ? `Steam-Spielzeit für ${r.stored} ${r.stored === 1 ? 'Spiel' : 'Spiele'} übernommen (${r.known} davon schon in NovaTally)`
+      : 'Steam meldet keine Spielzeit aus der Zeit vor NovaTally.');
+  });
+  $('#steam-remove').addEventListener('click', async () => {
+    const ok = await openModal({ title: 'Steam-Spielzeit entfernen?', text: 'Die übernommene Spielzeit von vorher verschwindet von allen Spielseiten. Die von NovaTally erfasste Zeit bleibt unverändert. Übernehmen kannst du sie jederzeit erneut.', okLabel: 'Entfernen', danger: true });
+    if (!ok) return;
+    const r = await act(() => api('steam/import/remove', {}), 'Steam-Spielzeit entfernt');
+    if (r) showSteam(r.steam_import);
+  });
   $('#backup-now').addEventListener('click', async () => {
     const r = await act(() => api('backup', {}), 'Sicherung angelegt');
     if (r) $('#backup-info').innerHTML = backupText(r.backup);
@@ -1037,6 +1067,12 @@ async function renderSettings() {
   });
 }
 
+function steamText(si) {
+  if (!si.available) return 'Im Demo-Modus nicht verfügbar.';
+  const what = 'Liest die Spielzeit aus der lokalen Steam-Datei (ohne Internet) und zeigt sie auf der Spielseite als „vorher gespielt“ – getrennt von der Zeit aus NovaTally.';
+  if (!si.count) return what;
+  return `Für ${si.count} ${si.count === 1 ? 'Spiel' : 'Spiele'} übernommen am ${esc(fmtDateShort(si.last))}. Erneut übernehmen aktualisiert die Werte.`;
+}
 function backupText(b) {
   const last = b.last ? `Letzte: ${esc(fmtDate(b.last, true))}, ${fmtTime(b.last)} Uhr` : 'Noch keine Sicherung';
   return `Einmal täglich automatisch, die letzten ${b.keep} bleiben erhalten. ${last} (${b.count} vorhanden).`;

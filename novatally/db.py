@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS game_exes (
     last_seen INTEGER,
     PRIMARY KEY (game_id, exe)
 );
+CREATE TABLE IF NOT EXISTS prior_time (
+    key      TEXT PRIMARY KEY,        -- Spiel-Schlüssel, z. B. 'steam:730' (auch für noch unbekannte Spiele)
+    seconds  INTEGER NOT NULL,        -- vor NovaTally gespielt, ohne die von NovaTally gezählte Zeit
+    source   TEXT NOT NULL,           -- woher: 'steam'
+    imported INTEGER NOT NULL         -- wann übernommen
+);
 """
 
 # Spiele, bei denen von Haus aus nur ein bestimmtes Programm zählt (Name in Kleinbuchstaben -> EXE).
@@ -392,6 +398,64 @@ class Database:
         return [r["game_id"] for r in self._all(
             "SELECT s.game_id, SUM(s.end - s.start) AS t FROM sessions s JOIN games g ON g.id = s.game_id "
             "WHERE g.ignored=0 GROUP BY s.game_id ORDER BY t DESC, s.game_id LIMIT ?", (int(limit),))]
+
+    # ------------------------------------------- vorher gespielt (z. B. Steam)
+    def game_seconds(self, game_id):
+        """Von NovaTally gezählte Zeit eines Spiels (alle Sitzungen, laufende bis zum letzten Heartbeat)."""
+        return self._one("SELECT COALESCE(SUM(end - start), 0) AS t FROM sessions WHERE game_id=?", (game_id,))["t"]
+
+    def import_prior_times(self, source, seconds_by_key, now=None):
+        """Spielzeit von vorher übernehmen (wiederholbar: ersetzt alle Werte dieser Quelle).
+
+        Gespeichert wird max(0, Zeit laut Quelle − von NovaTally gezählte Zeit), damit nichts doppelt zählt:
+        Die Quelle (Steam) zählt auch alles mit, was NovaTally seit der Installation erfasst hat.
+        Gibt {"apps", "stored", "known"} zurück.
+        """
+        now = int(time.time() if now is None else now)
+        rows, known = [], 0
+        with self.lock:
+            for key, seconds in seconds_by_key.items():
+                game = self.game_by_key(key)
+                counted = 0
+                if game:
+                    target = self.resolve(game["id"])
+                    counted = self.game_seconds(target["id"])
+                before = max(0, int(seconds) - int(counted))
+                if before > 0:
+                    rows.append((key, before, source, now))
+                    known += 1 if game else 0
+            self.conn.execute("BEGIN")
+            try:
+                self.conn.execute("DELETE FROM prior_time WHERE source=?", (source,))
+                self.conn.executemany("INSERT OR REPLACE INTO prior_time(key, seconds, source, imported) "
+                                      "VALUES(?,?,?,?)", rows)
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+        return {"apps": len(seconds_by_key), "stored": len(rows), "known": known}
+
+    def clear_prior_times(self, source):
+        return self._run("DELETE FROM prior_time WHERE source=?", (source,)).rowcount
+
+    def prior_info(self, source):
+        row = self._one("SELECT COUNT(*) AS n, MAX(imported) AS last FROM prior_time WHERE source=?", (source,))
+        return {"count": row["n"], "last": row["last"]}
+
+    def prior_by_game(self):
+        """{game_id: Sekunden vorher} – zusammengeführte Spiele zählen beim Ziel."""
+        out = {}
+        for r in self._all("SELECT g.id, g.merged_into, p.seconds FROM prior_time p JOIN games g ON g.key = p.key"):
+            gid = r["merged_into"] or r["id"]
+            out[gid] = out.get(gid, 0) + r["seconds"]
+        return out
+
+    def prior_detail(self, game_id):
+        """Vorher gespielt für ein Spiel samt zusammengeführter Einträge: {"seconds", "imported"} bzw. None."""
+        row = self._one(
+            "SELECT COALESCE(SUM(p.seconds), 0) AS seconds, MAX(p.imported) AS imported FROM prior_time p "
+            "JOIN games g ON g.key = p.key WHERE g.id=? OR g.merged_into=?", (game_id, game_id))
+        return row if row and row["seconds"] else None
 
     def backup_to(self, path):
         """Konsistente Kopie der Datenbank (auch während NovaTally schreibt) – atomar nach path."""

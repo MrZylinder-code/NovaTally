@@ -68,6 +68,7 @@ class AppContext:
         self.request_quit = None  # von der App gesetzt: sauber beenden (Installer/Deinstaller)
         self.copy_info = None  # läuft eine Kopie statt der installierten Version? {"running", "installed"}
         self.update_info = None  # Ergebnis der letzten Update-Prüfung
+        self.steam_path = None  # Steam-Ordner für die Spielzeit von vorher (None: aus der Registry)
         self._library_cache = None
 
     def library_entries(self):
@@ -345,6 +346,7 @@ class Handler(BaseHTTPRequestHandler):
             "tracker_note": ctx.tracker_note,
             "libraries": library.summarize(entries, db.ignored_keys()),
             "update_auto": bool(db.get_setting("update_auto", False)),
+            "steam_import": dict(db.prior_info("steam"), available=not ctx.demo),
             "tray_show_game": bool(db.get_setting("tray_show_game", True)),
             "weekly_review": bool(db.get_setting("weekly_review", True)),
             "break_reminder_hours": break_hours(db.get_setting("break_reminder_hours", 0)),
@@ -494,6 +496,23 @@ class Handler(BaseHTTPRequestHandler):
             self._check_overlap(db, game["id"], start, end)
             sid = db.add_session(game["id"], start, end)
             return self._json({"ok": True, "id": sid})
+        if path == "/api/steam/import":
+            # Nur auf Knopfdruck, nur die lokale Steam-Datei – keine Verbindung nach außen
+            if ctx.demo:
+                raise ApiError(400, "Im Demo-Modus wird nichts übernommen.")
+            minutes = library.steam_playtimes(ctx.steam_path)
+            if minutes is None:
+                raise ApiError(404, "Keine Steam-Spielzeit gefunden. Ist Steam installiert und warst du dort "
+                                    "schon einmal angemeldet?")
+            result = db.import_prior_times("steam", {f"steam:{appid}": m * 60 for appid, m in minutes.items()
+                                                     if appid not in library.STEAM_EXCLUDED_APPIDS})
+            log.info("Steam-Spielzeit übernommen: %d Apps, %d mit Zeit von vorher, davon %d schon in NovaTally",
+                     result["apps"], result["stored"], result["known"])
+            return self._json(dict(result, ok=True, steam_import=dict(db.prior_info("steam"), available=True)))
+        if path == "/api/steam/import/remove":
+            removed = db.clear_prior_times("steam")
+            return self._json({"ok": True, "removed": removed,
+                               "steam_import": dict(db.prior_info("steam"), available=not ctx.demo)})
         if path == "/api/weekly/seen":
             week = body.get("week")
             if week is None:
