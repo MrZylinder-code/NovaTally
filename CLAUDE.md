@@ -5,6 +5,7 @@ Ziele, Nicht-Ziele und Leitlinien stehen in `docs/GOAL.md` und `CONTRIBUTING.md`
 ## Regeln
 - Mit dem User, in Commits, UI und Doku: Deutsch.
 - Änderungen nur per Pull Request, nie direkt auf `main` pushen. Das Repo ist öffentlich: keine Pfade, Adressen oder Daten aus dem Heimnetz einchecken.
+- Claude mergt seine PRs selbst (`gh pr merge <nr> --squash --admin`), sobald die CI grün ist und die Review-Befunde erledigt sind; die Pflicht-Freigabe im Regelsatz „main schützen“ wird dabei als Admin umgangen. Danach bei neuer Version das Tag setzen und pushen (Release-Ablauf in `CONTRIBUTING.md`).
 - Jede Änderung nach `main` erhöht die Version in `novatally/__init__.py` und bekommt einen Abschnitt in `CHANGELOG.md` (Feature → Minor, Fix → Patch). Die Versionsnummer steht im PR-Titel.
 - Die Windows-Teile (psutil, Tray, Autostart) lassen sich hier nicht ausführen. Sie prüft die CI unter Windows.
 
