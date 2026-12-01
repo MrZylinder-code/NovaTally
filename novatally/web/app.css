@@ -271,6 +271,32 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
+/* ---------------------------------------------------------------- Wochenrückblick */
+.weekly {
+  position: relative; display: grid; gap: 24px; align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.2fr);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--card)), var(--card) 60%);
+}
+.weekly-close { position: absolute; top: 10px; right: 10px; }
+.weekly-close:hover { color: var(--text); }
+.weekly-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.weekly-label { color: var(--accent); font-size: 12.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+.weekly .sub { color: var(--muted); font-size: 13px; }
+.weekly-total { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin: 6px 0 2px; }
+.weekly-total small { font-size: 17px; font-weight: 600; color: var(--text-2); margin-left: 3px; }
+.weekly-cmp { color: var(--text-2); font-size: 13.5px; margin-bottom: 4px; }
+.weekly-cmp .up { color: var(--good); font-weight: 650; }
+.weekly-cmp .down { color: var(--muted); font-weight: 650; }
+.weekly-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; height: 120px; }
+.wday { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.wday .wbar { flex: 1; width: 100%; max-width: 26px; display: flex; align-items: flex-end; background: var(--card-2); border-radius: 5px; overflow: hidden; }
+.wday .wbar i { display: block; width: 100%; background: var(--accent); border-radius: 5px 5px 0 0; min-height: 0; }
+.wday span { color: var(--muted); font-size: 12px; }
+.weekly-top { padding-right: 26px; }
+.weekly-top .top-list { margin-top: 10px; gap: 8px; }
+.weekly-top .top-row { grid-template-columns: 16px 72px minmax(0, 1fr) auto; }
+.weekly-top .rank { color: var(--muted); font-size: 13px; text-align: center; }
+
 .top-list { display: flex; flex-direction: column; gap: 10px; }
 .top-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 12px; align-items: center; border-radius: 8px; padding: 3px; margin: -3px; }
 .top-row:hover { background: var(--card-2); }
@@ -435,10 +461,13 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
   .layout { grid-template-columns: 200px minmax(0, 1fr); }
 }
 @media (max-width: 980px) {
+  .weekly { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .weekly-top { grid-column: 1 / -1; padding-right: 0; }
   .grid-2, .settings { grid-template-columns: minmax(0, 1fr); }
   .sess-row { grid-template-columns: 54px minmax(0, 1fr) 100px 90px 68px; }
 }
 @media (max-width: 760px) {
+  .weekly { grid-template-columns: minmax(0, 1fr); }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: static; height: auto; flex-direction: row; align-items: center; flex-wrap: wrap; padding: 10px 12px; }
   .logo { padding: 0 8px 0 0; }

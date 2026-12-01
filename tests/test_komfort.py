@@ -8,13 +8,14 @@ import types
 import unittest
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from novatally import tray  # noqa: E402
+from novatally import stats, tray  # noqa: E402
 from novatally.db import Database  # noqa: E402
 from novatally.server import AppContext, start_server  # noqa: E402
 
@@ -231,6 +232,94 @@ class KomfortEinstellungenApiTest(ApiBasis):
         status, st = self.req("/api/settings", {"tray_show_game": False})
         self.assertEqual((status, st["tray_show_game"]), (200, False))
         self.assertEqual(calls, [1])
+
+
+def ts(y, mo, d, h=0, mi=0):
+    return datetime(y, mo, d, h, mi).timestamp()
+
+
+class WochenrueckblickTest(unittest.TestCase):
+    # „Heute“ ist Mittwoch, 02.12.2026 – Rückblick auf Mo 23.11. bis So 29.11.
+    NOW = ts(2026, 12, 2, 12)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self.tmp.name) / "t.db")
+        self.ids = {n: self.db.get_or_create_game(f"steam:{i}", n, "steam", str(i))["id"]
+                    for i, n in enumerate(["A", "B", "C", "D"], start=1)}
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def add(self, name, start, end):
+        self.db.add_session(self.ids[name], start, end)
+
+    def test_wochengrenzen_und_mitternacht(self):
+        self.add("A", ts(2026, 11, 22, 22), ts(2026, 11, 22, 23))      # So davor -> Woche davor
+        self.add("A", ts(2026, 11, 23, 0), ts(2026, 11, 23, 1))        # Mo 00:00 -> gehört dazu
+        self.add("B", ts(2026, 11, 29, 23), ts(2026, 11, 30, 1))       # So 23 Uhr bis Mo 1 Uhr: nur 1 h
+        self.add("C", ts(2026, 11, 30, 18), ts(2026, 11, 30, 22))      # diese Woche -> nicht dabei
+        w = stats.weekly_review(self.db, self.NOW)
+        self.assertEqual((w["week"], w["end"]), ("2026-11-23", "2026-11-29"))
+        self.assertEqual(w["total"], 2 * 3600)
+        self.assertEqual(w["previous"], 3600)
+        self.assertEqual(w["days"], [3600, 0, 0, 0, 0, 0, 3600])
+        self.assertEqual(w["active_days"], 2)
+        self.assertEqual([g["name"] for g in w["top"]], ["A", "B"])
+
+    def test_am_montag_frueh_ist_es_schon_die_neue_woche(self):
+        self.add("A", ts(2026, 11, 25, 18), ts(2026, 11, 25, 20))
+        w = stats.weekly_review(self.db, ts(2026, 11, 30, 0, 5))
+        self.assertEqual(w["week"], "2026-11-23")
+        self.assertEqual(w["total"], 7200)
+        w = stats.weekly_review(self.db, ts(2026, 11, 29, 23, 55))   # Sonntagabend: noch die Woche davor
+        self.assertEqual(w["week"], "2026-11-16")
+
+    def test_top_drei_absteigend(self):
+        for name, hours in (("A", 1), ("B", 3), ("C", 2), ("D", 0.5)):
+            self.add(name, ts(2026, 11, 24, 10), ts(2026, 11, 24, 10) + hours * 3600)
+        w = stats.weekly_review(self.db, self.NOW)
+        self.assertEqual([(g["name"], g["seconds"]) for g in w["top"]], [("B", 10800), ("C", 7200), ("A", 3600)])
+        self.assertEqual(w["games"], 4)
+
+    def test_leere_woche(self):
+        self.add("A", ts(2026, 11, 18, 10), ts(2026, 11, 18, 12))      # nur die Woche davor
+        w = stats.weekly_review(self.db, self.NOW)
+        self.assertEqual((w["total"], w["top"], w["active_days"]), (0, [], 0))
+        self.assertEqual(w["previous"], 7200)
+        self.assertFalse(stats.weekly_due(w, None))                     # leere Woche: kein Rückblick
+
+    def test_schon_gesehen(self):
+        self.add("A", ts(2026, 11, 24, 10), ts(2026, 11, 24, 12))
+        w = stats.weekly_review(self.db, self.NOW)
+        self.assertTrue(stats.weekly_due(w, None))
+        self.assertTrue(stats.weekly_due(w, "2026-11-16"))              # letzte Woche gesehen
+        self.assertFalse(stats.weekly_due(w, "2026-11-23"))             # diese gesehen
+        self.assertFalse(stats.weekly_due(w, "2026-11-23", enabled=False) or stats.weekly_due(w, None, False))
+
+
+class WochenrueckblickApiTest(ApiBasis):
+    def test_einmal_pro_woche_und_abschaltbar(self):
+        g = self.db.get_or_create_game("steam:1", "A", "steam", "1")
+        status, w = self.req("/api/weekly")
+        self.assertEqual(status, 200)
+        self.assertFalse(w["due"])                                       # noch nichts gespielt
+        start = int(datetime.fromisoformat(w["week"]).timestamp()) + 2 * 86400 + 10 * 3600
+        self.db.add_session(g["id"], start, start + 5400)
+        w = self.req("/api/weekly")[1]
+        self.assertTrue(w["due"])
+        self.assertEqual((w["total"], w["top"][0]["name"]), (5400, "A"))
+        self.assertEqual(self.req("/api/weekly/seen", {"week": "quatsch"})[0], 400)
+        self.assertEqual(self.req("/api/weekly/seen", {"week": w["week"]})[0], 200)
+        self.assertEqual(self.db.get_setting("last_weekly_seen"), w["week"])
+        self.assertFalse(self.req("/api/weekly")[1]["due"])
+        self.req("/api/weekly/seen", {"week": "2000-01-03"})             # nie zurückdrehen
+        self.assertEqual(self.db.get_setting("last_weekly_seen"), w["week"])
+        self.db.set_setting("last_weekly_seen", None)
+        self.assertEqual(self.req("/api/settings", {"weekly_review": False})[1]["weekly_review"], False)
+        w = self.req("/api/weekly")[1]
+        self.assertEqual((w["enabled"], w["due"]), (False, False))
 
 
 if __name__ == "__main__":
