@@ -1,4 +1,8 @@
-"""Updates: neue Version aus den GitHub-Releases (EXE) oder per `git pull` (Quellcode-Installation).
+"""Updates: neue Version aus den GitHub-Releases (EXE oder Installer) oder per `git pull` (Quellcode-Installation).
+
+Welcher Weg? Die portable NovaTally.exe (eine einzelne Datei) ersetzt sich selbst. Eine Installation – der
+Programmordner mit _internal, wie ihn NovaTally-Setup.exe anlegt – wird immer über den neuen Installer
+aktualisiert: Eine neue EXE neben dem alten _internal-Ordner würde nicht starten.
 
 Nur auf ausdrücklichen Wunsch: Geprüft wird per Klick in den Einstellungen oder – wenn eingeschaltet – beim Start.
 Heruntergeladen wird ausschließlich aus den Releases dieses Repos, und nur wenn die SHA-256-Prüfsumme stimmt.
@@ -30,6 +34,10 @@ RELEASES_URL = f"https://github.com/{REPO}/releases"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
 EXE_NAME = "NovaTally.exe"
 SETUP_NAME = "NovaTally-Setup.exe"
+CONTENTS_DIR = "_internal"  # Unterordner des Programmordners (tools/build_exe.py, PyInstaller „onedir“)
+# Installer beim Update ohne Fragen ausführen: Ordner, Aufgaben (Autostart, Desktop) und Rechte übernimmt er von der
+# bisherigen Installation, zeigt nur den Fortschritt und startet NovaTally danach wieder (/STARTAPP=1).
+SETUP_ARGS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /STARTAPP=1"
 MAX_DOWNLOAD = 300 * 1024 * 1024
 ROOT = Path(__file__).resolve().parent.parent
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0  # CREATE_NO_WINDOW: kein Konsolenfenster für git
@@ -136,12 +144,45 @@ def is_writable(folder):
         return False
 
 
-def select_mode(frozen, windows, exe_dir_writable, has_git):
-    """'exe' (EXE selbst ersetzen), 'setup' (neuen Installer starten), 'git' oder 'manual'."""
+def is_onedir(exe=None, meipass=None):
+    """Läuft NovaTally aus einem Programmordner (PyInstaller „onedir“) statt als einzelne EXE?
+
+    Zwei Merkmale, eins genügt: PyInstaller entpackt nichts, sondern lädt aus dem Ordner neben der EXE
+    (sys._MEIPASS = <EXE-Ordner>\_internal) – oder neben der EXE liegt ein Ordner _internal. Im Zweifel also
+    „Programmordner“: Dann aktualisiert der Installer, und der kann nichts kaputt machen. Ein EXE-Tausch in einem
+    Programmordner dagegen würde die neue EXE mit den alten Bibliotheken in _internal mischen.
+    """
+    exe_dir = Path(exe or sys.executable).resolve().parent
+    if meipass is None:
+        meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        loaded_from = Path(meipass).resolve()
+        if loaded_from in (exe_dir, exe_dir / CONTENTS_DIR):
+            return True
+    return (exe_dir / CONTENTS_DIR).is_dir()
+
+
+def is_installed_copy(exe=None):
+    """Ist die laufende EXE die per Setup installierte? (Merker InstallDir in der Registry)"""
+    from . import autostart  # erst hier: autostart braucht unter Windows winreg
+
+    installed = autostart.installed_exe()
+    return bool(installed) and autostart.stray_copy(exe or sys.executable, installed) is None
+
+
+def select_mode(frozen, windows, exe_dir_writable, has_git, onedir=False, installed=False):
+    """'exe' (EXE selbst ersetzen), 'setup' (neuen Installer starten), 'git' oder 'manual'.
+
+    'exe' nur für die portable Einzel-EXE in einem beschreibbaren Ordner. Programmordner (onedir) und per Setup
+    installierte NovaTally.exe nehmen immer den Installer – eine ältere Einzel-EXE-Installation wird dabei
+    gleich auf den Programmordner umgestellt.
+    """
     if frozen:
         if not windows:
             return "manual"
-        return "exe" if exe_dir_writable else "setup"
+        if onedir or installed or not exe_dir_writable:
+            return "setup"
+        return "exe"
     return "git" if has_git else "manual"
 
 
@@ -151,6 +192,8 @@ def mode():
         frozen, IS_WINDOWS,
         is_writable(Path(sys.executable).parent) if frozen else True,
         (ROOT / ".git").exists() and bool(shutil.which("git")),
+        onedir=frozen and is_onedir(),
+        installed=frozen and IS_WINDOWS and is_installed_copy(),
     )
 
 
@@ -240,6 +283,9 @@ def download_verified(info, target_dir, fetch=_fetch, kind="exe"):
 def swap_exe(current_exe, new_exe):
     """Laufende EXE umbenennen (das erlaubt Windows) und die neue an ihren Platz legen."""
     current_exe, new_exe = Path(current_exe), Path(new_exe)
+    if (current_exe.parent / CONTENTS_DIR).is_dir():
+        # Sicherheitsnetz: Im Programmordner gehören EXE und _internal zusammen – nie nur die EXE tauschen
+        raise UpdateError("NovaTally ist als Programmordner installiert und wird über den Installer aktualisiert.")
     old = current_exe.with_name("NovaTally.old.exe")
     try:
         if old.exists():
@@ -336,8 +382,8 @@ def check(current=__version__):
     return info
 
 
-def _launch(path):
-    os.startfile(path)  # noqa: S606 – Windows: startet den Installer (mit UAC-Abfrage, falls nötig)
+def _launch(path, arguments=""):
+    os.startfile(path, arguments=arguments)  # noqa: S606 – Windows: startet den Installer (mit UAC-Abfrage, falls nötig)
 
 
 def install(info, launcher=None):
@@ -349,7 +395,7 @@ def install(info, launcher=None):
     m = mode()
     if m == "setup":
         path = download_verified(info, tempfile.mkdtemp(prefix="novatally-update-"), kind="setup")
-        (launcher or _launch)(str(path))
+        (launcher or _launch)(str(path), SETUP_ARGS)
         return None
     if m == "exe":
         exe = Path(sys.executable)
