@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="NovaTally.Tests" />
+    <InternalsVisibleTo Include="NovaTally.Cli" />
   </ItemGroup>
 
 </Project>

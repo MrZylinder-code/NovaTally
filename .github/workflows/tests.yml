@@ -69,6 +69,17 @@ jobs:
         if: runner.os == 'Windows'
         run: dotnet test dotnet/NovaTally.sln -c Release --no-build
 
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.12"
+
+      - name: Parität mit Python (gleiche DB, gleiche Uhrzeit, gleiches JSON)
+        if: runner.os == 'Linux'
+        env:
+          TZ: Europe/Berlin
+        run: python tools/parity.py --no-build
+
   build:
     name: Windows-EXE bauen
     needs: tests
