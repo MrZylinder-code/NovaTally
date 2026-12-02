@@ -51,15 +51,16 @@ Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Win
 
 | Ansicht | Inhalt |
 |---|---|
-| **Übersicht** | „Jetzt im Spiel“ mit Live-Timer, Heute/Woche/Monat/Gesamt, Serien, Verlauf (7 T / 30 T / 90 T / 1 J / Gesamt), Top-Spiele, „Wann spielst du?“, Aktivitäts-Kalender |
-| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild), Suche und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Monatsverlauf und allen Sitzungen (einzeln löschbar). Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
+| **Übersicht** | Wochenrückblick auf die Vorwoche (einmal pro Woche), „Jetzt im Spiel“ mit Live-Timer, Heute/Woche/Monat/Gesamt, Serien, Verlauf (7 T / 30 T / 90 T / 1 J / Gesamt), Top-Spiele, „Wann spielst du?“, Aktivitäts-Kalender |
+| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild), Suche und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Monatsverlauf und allen Sitzungen (einzeln löschbar). Nach einer Übernahme aus Steam steht dort auch die Spielzeit von vor NovaTally. Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
 | **Verlauf** | Alle Sitzungen nach Tagen mit Tagessumme; jede Sitzung lässt sich bearbeiten oder löschen |
-| **Einstellungen** | Autostart, Pause, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Sicherungen, Datenordner, erkannte Bibliotheken |
+| **Einstellungen** | Autostart, Pause, Spiel im Tray-Symbol, Pausen-Erinnerung, Wochenrückblick, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Steam-Spielzeit von vorher, Sicherungen, Datenordner, erkannte Bibliotheken |
 
 - **NovaTally hat ein eigenes Fenster.** Schließen (X) versteckt es nur, das Tracking läuft im Tray weiter.
   Doppelklick auf das Tray-Symbol (oder ein erneuter Start der App) holt dasselbe Fenster wieder nach vorne –
   es gibt immer nur eins.
 - **Beenden**: Rechtsklick auf das Tray-Symbol → *Beenden*. Dort lässt sich das Tracking auch pausieren.
+- Fährst du mit der Maus über das Tray-Symbol, zeigt es das laufende Spiel und wie lange es schon läuft.
 - Alle Diagramme zeigen beim Darüberfahren mit der Maus die genauen Werte.
 
 ## FAQ
@@ -105,6 +106,15 @@ das Spiel von beiden Orten für denselben Eintrag. Vorher legt NovaTally automat
 
 **Ich habe ohne NovaTally gespielt (oder eine Sitzung ist falsch).**
 Auf der Seite des Spiels *Sitzung nachtragen* wählen. Vorhandene Sitzungen korrigierst du mit dem Stift-Symbol.
+
+**Kann NovaTally meine Steam-Spielzeit von vorher übernehmen?**
+Ja: *Einstellungen → Daten → Steam-Spielzeit von vorher → Übernehmen*. NovaTally liest dafür nur die lokale Datei
+`Steam\userdata\<Konto>\config\localconfig.vdf` (bei mehreren Steam-Konten die zuletzt geänderte), ohne Internet.
+Gespeichert wird je Spiel die Steam-Zeit abzüglich dessen, was NovaTally schon gezählt hat – Steam zählt ja mit –,
+damit nichts doppelt zählt. Die Zeit erscheint getrennt als „vorher gespielt“ auf der Spielseite und in der
+Spieleliste; Statistiken, Diagramme und Verlauf bleiben bei der Zeit aus NovaTally. Erneut übernehmen aktualisiert
+die Werte, *Entfernen* löscht sie wieder. Spiele, die du seit NovaTally nie gestartet hast, tauchen dadurch nicht in
+der Liste auf; ihre Zeit erscheint, sobald du sie wieder spielst.
 
 **Das Fenster öffnet sich im Browser statt als eigenes Fenster.**
 Das eigene Fenster nutzt Microsoft **WebView2**, das in Windows 10/11 bereits eingebaut ist. Fehlt es ausnahmsweise,
