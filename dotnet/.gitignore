@@ -1,0 +1,7 @@
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+# Test-Datenbanken im alten Schema werden bewusst eingecheckt (Wurzel-.gitignore schließt *.db aus)
+!NovaTally.Tests/Fixtures/*.db
