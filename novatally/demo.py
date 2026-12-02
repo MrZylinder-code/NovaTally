@@ -23,6 +23,9 @@ GAMES = [
     ("folder:demo-forza", "Forza Horizon 5", "xbox", None, 150, 40, 0.10, 45),
 ]
 
+# Steam-Spielzeit in Minuten (für „vorher gespielt“): mehr, als NovaTally in der Demo gezählt hat
+DEMO_STEAM_MINUTES = {"730": 52_000, "413150": 9_300, "292030": 14_800, "367520": 2_000}
+
 RUNNING_GAME = "steam:1145350"  # läuft in der Demo gerade ("Jetzt im Spiel")
 RUNNING_MINUTES = 47
 
@@ -79,6 +82,9 @@ def fill(db, now=None, seed=42):
     # Programme, die NovaTally bei League of Legends gesehen hat (für „Was zählt als Spielzeit?“)
     for exe, ago in (("LeagueClient.exe", 2), ("LeagueClientUx.exe", 2), ("League of Legends.exe", 3)):
         db.record_exe("folder:demo-league", exe.lower(), exe, now - ago * 86400)
+    # Spielzeit „vorher gespielt“ wie nach „Steam-Spielzeit übernehmen“ (Minuten laut Steam)
+    db.import_prior_times("steam", {f"steam:{appid}": minutes * 60 for appid, minutes in DEMO_STEAM_MINUTES.items()},
+                          now)
     return True
 
 

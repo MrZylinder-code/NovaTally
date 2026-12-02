@@ -260,11 +260,13 @@ def games_list(db, now=None):
         a["sessions"] += 1
         a["last"] = max(a["last"], end)
         a["first"] = min(a["first"], s["start"])
+    prior = db.prior_by_game()  # „vorher gespielt“ (z. B. Steam) – nur Anzeige, zählt nicht in seconds
     out = []
     for g in db.games():
         info = _game_info(g, slots)
         a = agg.get(g["id"], {"seconds": 0, "sessions": 0, "last": None, "first": None})
-        info.update(seconds=round(a["seconds"]), sessions=a["sessions"], last=a["last"], first=a["first"])
+        info.update(seconds=round(a["seconds"]), sessions=a["sessions"], last=a["last"], first=a["first"],
+                    prior=prior.get(g["id"], 0))
         out.append(info)
     return out
 
@@ -299,6 +301,7 @@ def game_detail(db, game_id, now=None):
         exes=[{"exe": e["exe"], "display": e["display"] or e["exe"], "last_seen": e["last_seen"]}
               for e in db.game_exes(game_id)],
         seconds=round(total),
+        prior=db.prior_detail(game_id),  # vorher gespielt (Steam), getrennt von seconds
         session_count=len(sessions),
         average=round(total / len(sessions)) if sessions else 0,
         longest=round(max(durations)) if durations else 0,
@@ -336,3 +339,53 @@ def status_running(db, now=None):
     if last:
         last_info = dict(_game_info(last, slots), start=last["start"], end=last["end"])
     return running, last_info
+
+
+def weekly_review(db, now=None):
+    """Rückblick auf die Vorwoche (Mo–So, lokale Zeit): Gesamtzeit, Top 3, Vergleich zur Woche davor.
+
+    Sitzungen über Mitternacht werden anteilig auf die Tage verteilt – eine Nacht von So auf Mo zählt also
+    nur bis Mitternacht zur Vorwoche.
+    """
+    now = _now(now)
+    today = datetime.fromtimestamp(now).date()
+    this_monday = today - timedelta(days=today.weekday())
+    start = this_monday - timedelta(days=7)
+    before = start - timedelta(days=7)
+    sessions = db.all_sessions()
+    slots = color_slots(sessions)
+    per_game = defaultdict(float)
+    per_day = [0.0] * 7
+    previous = 0.0
+    for (d, gid), sec in _day_map(sessions, now).items():
+        if start <= d < this_monday:
+            per_game[gid] += sec
+            per_day[(d - start).days] += sec
+        elif before <= d < start:
+            previous += sec
+    games = {g["id"]: g for g in db.games()}
+    top = []
+    for gid, sec in sorted(per_game.items(), key=lambda kv: (-kv[1], kv[0])):
+        if gid in games and sec > 0:
+            info = _game_info(games[gid], slots)
+            info["seconds"] = round(sec)
+            top.append(info)
+        if len(top) == 3:
+            break
+    return {
+        "week": start.isoformat(),
+        "end": (this_monday - timedelta(days=1)).isoformat(),
+        "total": round(sum(per_day)),
+        "previous": round(previous),
+        "days": [round(x) for x in per_day],
+        "active_days": sum(1 for x in per_day if x >= 60),
+        "games": sum(1 for sec in per_game.values() if sec > 0),
+        "top": top,
+    }
+
+
+def weekly_due(review, last_seen, enabled=True):
+    """Rückblick zeigen? Nur eingeschaltet, mit Spielzeit in der Vorwoche und wenn diese Woche noch nicht gesehen."""
+    if not enabled or review["total"] <= 0:
+        return False
+    return not isinstance(last_seen, str) or last_seen < review["week"]

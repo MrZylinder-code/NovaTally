@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 1.8.0
+
+Komfort:
+
+- **Tray-Symbol zeigt das laufende Spiel**: Beim Darüberfahren steht dort z. B. „NovaTally – Path of Exile
+  (1 h 12 min)“, bei mehreren Spielen das längste plus „+1“. Aktualisiert sich alle 30 Sekunden; abschaltbar unter
+  *Einstellungen → Allgemein*.
+- **Pausen-Erinnerung** (standardmäßig aus): Nach 1, 2, 3 oder 4 Stunden am Stück erinnert eine
+  Windows-Benachrichtigung an eine Pause – einmal pro Sitzung.
+- **Wochenrückblick**: Zu Beginn einer Woche zeigt die Übersicht einmal die Vorwoche (Mo–So) mit Gesamtzeit,
+  Spielzeit pro Tag, den drei meistgespielten Spielen und dem Vergleich zur Woche davor. Wegklicken genügt; in den
+  Einstellungen abschaltbar.
+- **Steam-Spielzeit von vorher übernehmen**: *Einstellungen → Daten → Steam-Spielzeit von vorher* liest die
+  Spielzeit aus der lokalen Steam-Datei (`localconfig.vdf`, ohne Internet) und zeigt sie auf der Spielseite und in der
+  Spieleliste als „vorher gespielt“. Was NovaTally selbst schon gezählt hat, wird abgezogen, damit nichts doppelt
+  zählt. Statistiken, Diagramme und Verlauf zeigen weiterhin nur die Zeit aus NovaTally. Wiederholbar und wieder
+  entfernbar.
+
 ## 1.7.0
 
 Datenpflege:

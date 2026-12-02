@@ -18,8 +18,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import APP_NAME, __version__, art, autostart, backup, library, stats, updater
-from .config import IS_WINDOWS, MIN_SESSION_SECONDS, resource_dir
+from .config import BREAK_CHOICES, IS_WINDOWS, MIN_SESSION_SECONDS, resource_dir
 from .db import norm_path
+from .tray import break_hours
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ class AppContext:
         self.request_quit = None  # von der App gesetzt: sauber beenden (Installer/Deinstaller)
         self.copy_info = None  # läuft eine Kopie statt der installierten Version? {"running", "installed"}
         self.update_info = None  # Ergebnis der letzten Update-Prüfung
+        self.steam_path = None  # Steam-Ordner für die Spielzeit von vorher (None: aus der Registry)
         self._library_cache = None
 
     def library_entries(self):
@@ -263,6 +265,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(stats.overview(db, rng))
         if path == "/api/games":
             return self._json(stats.games_list(db))
+        if path == "/api/weekly":
+            review = stats.weekly_review(db)
+            enabled = bool(db.get_setting("weekly_review", True))
+            review.update(enabled=enabled, due=stats.weekly_due(review, db.get_setting("last_weekly_seen"), enabled))
+            return self._json(review)
         m = re.fullmatch(r"/api/game/(\d+)", path)
         if m:
             detail = stats.game_detail(db, int(m.group(1)))
@@ -339,6 +346,10 @@ class Handler(BaseHTTPRequestHandler):
             "tracker_note": ctx.tracker_note,
             "libraries": library.summarize(entries, db.ignored_keys()),
             "update_auto": bool(db.get_setting("update_auto", False)),
+            "steam_import": dict(db.prior_info("steam"), available=not ctx.demo),
+            "tray_show_game": bool(db.get_setting("tray_show_game", True)),
+            "weekly_review": bool(db.get_setting("weekly_review", True)),
+            "break_reminder_hours": break_hours(db.get_setting("break_reminder_hours", 0)),
             "backup": self._backup_info(),
             "update_mode": updater.mode(),
             "releases_url": updater.RELEASES_URL,
@@ -485,6 +496,33 @@ class Handler(BaseHTTPRequestHandler):
             self._check_overlap(db, game["id"], start, end)
             sid = db.add_session(game["id"], start, end)
             return self._json({"ok": True, "id": sid})
+        if path == "/api/steam/import":
+            # Nur auf Knopfdruck, nur die lokale Steam-Datei – keine Verbindung nach außen
+            if ctx.demo:
+                raise ApiError(400, "Im Demo-Modus wird nichts übernommen.")
+            minutes = library.steam_playtimes(ctx.steam_path)
+            if minutes is None:
+                raise ApiError(404, "Keine Steam-Spielzeit gefunden. Ist Steam installiert und warst du dort "
+                                    "schon einmal angemeldet?")
+            result = db.import_prior_times("steam", {f"steam:{appid}": m * 60 for appid, m in minutes.items()
+                                                     if appid not in library.STEAM_EXCLUDED_APPIDS})
+            log.info("Steam-Spielzeit übernommen: %d Apps, %d mit Zeit von vorher, davon %d schon in NovaTally",
+                     result["apps"], result["stored"], result["known"])
+            return self._json(dict(result, ok=True, steam_import=dict(db.prior_info("steam"), available=True)))
+        if path == "/api/steam/import/remove":
+            removed = db.clear_prior_times("steam")
+            return self._json({"ok": True, "removed": removed,
+                               "steam_import": dict(db.prior_info("steam"), available=not ctx.demo)})
+        if path == "/api/weekly/seen":
+            week = body.get("week")
+            if week is None:
+                week = stats.weekly_review(db)["week"]
+            if not isinstance(week, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", week):
+                raise ApiError(400, "Woche als Datum (JJJJ-MM-TT) erwartet")
+            last = db.get_setting("last_weekly_seen")
+            if not isinstance(last, str) or week > last:  # nie zurückdrehen
+                db.set_setting("last_weekly_seen", week)
+            return self._json({"ok": True})
         if path == "/api/backup":
             try:
                 where = backup.make_backup(db, "manuell")
@@ -577,6 +615,16 @@ class Handler(BaseHTTPRequestHandler):
                 ctx.library_changed()
             if "update_auto" in body:
                 db.set_setting("update_auto", bool(body["update_auto"]))
+            if "weekly_review" in body:
+                db.set_setting("weekly_review", bool(body["weekly_review"]))
+            if "tray_show_game" in body:
+                db.set_setting("tray_show_game", bool(body["tray_show_game"]))
+                ctx.notify()  # Tooltip sofort anpassen
+            if "break_reminder_hours" in body:
+                hours = body["break_reminder_hours"]
+                if isinstance(hours, bool) or hours not in BREAK_CHOICES:
+                    raise ApiError(400, "Erinnerung: Aus oder 1 bis 4 Stunden")
+                db.set_setting("break_reminder_hours", int(hours))
             if "autostart" in body:
                 if not autostart.supported() or ctx.demo:
                     raise ApiError(400, "Autostart ist nur unter Windows (und nicht im Demo-Modus) möglich")

@@ -486,7 +486,7 @@ def main(argv=None):
     t = tray_box.get("tray")
     if t is not None:
         try:
-            t.icon.stop()
+            t.stop()
         except Exception:  # noqa: BLE001
             pass
     shutdown()
