@@ -41,6 +41,11 @@ Python wird in beiden Fällen nicht gebraucht.
 4. `dist\NovaTally.exe` starten. Wenn du willst, legst du die EXE vorher an einen festen Ort
    (z. B. `C:\Tools\NovaTally.exe`) und startest sie von dort, denn der Autostart merkt sich diesen Pfad.
 
+`build.bat` nutzt das fertige PyInstaller mit seinem Standard-Starter, den der Microsoft Defender gelegentlich
+fälschlich meldet. Hast du die Visual Studio Build Tools (C++) installiert, kompiliert
+`powershell -ExecutionPolicy Bypass -File tools\install_pyinstaller.ps1` (in der aktivierten `.venv`) den Starter selbst, wie es die
+Release-Builds tun.
+
 Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Windows-Autostart ein
 (abschaltbar unter *Einstellungen*). Danach läuft die App im Infobereich unten rechts weiter
 (Symbol: blaues Quadrat mit Play-Zeichen; eventuell hinter dem Pfeil `^` versteckt).
@@ -140,6 +145,14 @@ SHA-256-Prüfsumme geprüft, die alte Datei ersetzt und NovaTally neu gestartet.
 Läuft NovaTally aus einem Git-Ordner (`start.bat`), holt derselbe Button den neuen Stand per `git pull`.
 Gesucht wird nur auf Klick; „Beim Start automatisch suchen“ ist standardmäßig aus. Liegt die EXE in einem Ordner
 ohne Schreibrechte (z. B. `C:\Program Files`), lade die neue Version manuell unter Releases herunter.
+
+**Windows meldet einen Virus (z. B. „Trojan:Win32/Bearfoos.A!ml“) – was nun?**
+Das ist ein Fehlalarm. NovaTally ist mit PyInstaller gebaut und nicht signiert; solche Programme stuft die
+lernende Erkennung des Microsoft Defender (Endung `!ml`) manchmal fälschlich als Schadsoftware ein. Seit 1.8.0
+nutzt NovaTally einen selbst kompilierten Starter, was solche Fehlalarme deutlich seltener macht. Passiert es
+trotzdem: Prüfsumme der Datei mit der im Release vergleichen, die Datei bei Microsoft als Fehlalarm melden
+([Formular](https://www.microsoft.com/en-us/wdsi/filesubmission), „Incorrectly detected“) und gern ein Issue
+öffnen. Der Quellcode liegt hier offen, gebaut wird ausschließlich von GitHub Actions.
 
 **Kann ich mehrere NovaTally.exe auf dem PC haben?**
 Ja, aber es läuft immer nur eine gleichzeitig, und alle teilen dieselben Daten. Ein Update ersetzt nur die Datei,

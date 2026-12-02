@@ -32,10 +32,22 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Pakete installieren
-        run: python -m pip install --disable-pip-version-check -q -r requirements.txt pyinstaller
+        run: python -m pip install --disable-pip-version-check -q -r requirements.txt
+
+      - name: PyInstaller mit selbst kompiliertem Starter (weniger Defender-Fehlalarme)
+        shell: pwsh
+        run: ./tools/install_pyinstaller.ps1
 
       - name: NovaTally.exe bauen
         run: python tools/build_exe.py
+
+      - name: Versionsinfos in der EXE prüfen
+        shell: pwsh
+        run: |
+          $v = (Get-Item dist\NovaTally.exe).VersionInfo
+          $code = python -c "import novatally; print(novatally.__version__)"
+          Write-Host "$($v.ProductName) $($v.ProductVersion) - $($v.FileDescription)"
+          if ($v.ProductName -ne "NovaTally" -or $v.ProductVersion -ne $code) { throw "Versionsinfos fehlen oder passen nicht ($code)" }
 
       - name: EXE starten und prüfen
         shell: pwsh
