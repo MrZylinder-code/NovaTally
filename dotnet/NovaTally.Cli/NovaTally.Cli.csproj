@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Kleines Werkzeug für tools/parity.py: gibt die Auswertungen einer Datenbank als JSON aus. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>NovaTally.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaTally.Core\NovaTally.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -4,6 +4,13 @@ IGNORE='\.md$|^docs/|^\.github/'
 checks() {
   step syntax python3 -m compileall -q NovaTally.pyw novatally tests tools
   step tests python3 -m unittest discover -s tests -q
+  # C# (NovaTally 2.0): nur mit lokalem .NET-SDK in ~/.dotnet und nur, wenn sich etwas unter dotnet/ geändert hat –
+  # Klone ohne SDK bleiben so grün.
+  if [ -x "$HOME/.dotnet/dotnet" ] && grep -q '^dotnet/' <<<"$1"; then
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+    step dotnet-build "$HOME/.dotnet/dotnet" build dotnet/NovaTally.sln -m:2 -v q
+    step dotnet-test "$HOME/.dotnet/dotnet" test dotnet/NovaTally.sln --no-build -v q
+  fi
 }
 
 # ---- ab hier in allen Repos gleich ----------------------------------------
