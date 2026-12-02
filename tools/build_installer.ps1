@@ -1,6 +1,10 @@
 # Baut dist\NovaTally-Setup.exe und dist\NovaTally-WebSetup.exe mit Inno Setup (erwartet dist\NovaTally\).
 # Fehlt Inno Setup, wird es per winget oder Chocolatey installiert (falls vorhanden).
 # Aufruf:  pwsh tools/build_installer.ps1
+#          pwsh tools/build_installer.ps1 -WebSetupTestUrl http://127.0.0.1:8765/
+#            -> nur dist\NovaTally-WebSetup-Test.exe: Web-Installer, der von dieser Adresse statt von GitHub laedt
+#               (fuer tools\websetup_test.ps1; wird nicht veroeffentlicht)
+param([string]$WebSetupTestUrl = "")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -34,6 +38,13 @@ if (-not (Test-Path "dist\NovaTally\NovaTally.exe") -or -not (Test-Path "dist\No
 }
 
 $version = (python -c "import novatally; print(novatally.__version__)").Trim()
+if ($WebSetupTestUrl) {
+  & $iscc "/Qp" "/DMyAppVersion=$version" "/DWebSetup" "/DLatestUrl=$WebSetupTestUrl" "/DOutputName=NovaTally-WebSetup-Test" "installer\NovaTally.iss"
+  if ($LASTEXITCODE -ne 0) { throw "Inno Setup (Test-Web-Installer) ist mit Fehler $LASTEXITCODE abgebrochen." }
+  if (-not (Test-Path "dist\NovaTally-WebSetup-Test.exe")) { throw "dist\NovaTally-WebSetup-Test.exe wurde nicht erzeugt." }
+  Write-Host "Fertig: $root\dist\NovaTally-WebSetup-Test.exe (laedt von $WebSetupTestUrl)"
+  exit 0
+}
 Write-Host "Baue Installer fuer Version $version mit $iscc"
 & $iscc "/Qp" "/DMyAppVersion=$version" "installer\NovaTally.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup ist mit Fehler $LASTEXITCODE abgebrochen." }

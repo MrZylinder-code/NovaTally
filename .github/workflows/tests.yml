@@ -83,11 +83,11 @@ jobs:
         shell: pwsh
         run: ./tools/build_installer.ps1
 
-      - name: Installer testen (installieren, starten, aktualisieren, deinstallieren)
+      - name: Installer testen (Programmordner installieren, still aktualisieren, Update über v1.7.0, deinstallieren)
         shell: pwsh
         run: ./tools/installer_test.ps1
 
-      - name: Web-Installer testen (lädt die neueste Version von GitHub)
+      - name: Web-Installer testen (lokal mit dem neuen Installer, dann gegen das neueste Release auf GitHub)
         shell: pwsh
         run: ./tools/websetup_test.ps1
 
