@@ -35,8 +35,10 @@ DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
 EXE_NAME = "NovaTally.exe"
 SETUP_NAME = "NovaTally-Setup.exe"
 CONTENTS_DIR = "_internal"  # Unterordner des Programmordners (tools/build_exe.py, PyInstaller „onedir“)
-# Installer beim Update ohne Fragen ausführen: Ordner, Aufgaben (Autostart, Desktop) und Rechte übernimmt er von der
-# bisherigen Installation, zeigt nur den Fortschritt und startet NovaTally danach wieder (/STARTAPP=1).
+# Installer beim Update der installierten Version ohne Fragen ausführen: Ordner, Aufgaben (Autostart, Desktop) und
+# Rechte übernimmt er von der bisherigen Installation, zeigt nur den Fortschritt und startet NovaTally danach wieder
+# (/STARTAPP=1). Läuft NovaTally nicht aus der Installation (z. B. selbst gebauter Ordner, portable EXE in einem
+# geschützten Ordner), erscheint der normale Assistent – sonst würde ungefragt woanders installiert.
 SETUP_ARGS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /STARTAPP=1"
 MAX_DOWNLOAD = 300 * 1024 * 1024
 ROOT = Path(__file__).resolve().parent.parent
@@ -395,7 +397,7 @@ def install(info, launcher=None):
     m = mode()
     if m == "setup":
         path = download_verified(info, tempfile.mkdtemp(prefix="novatally-update-"), kind="setup")
-        (launcher or _launch)(str(path), SETUP_ARGS)
+        (launcher or _launch)(str(path), SETUP_ARGS if is_installed_copy() else "")
         return None
     if m == "exe":
         exe = Path(sys.executable)

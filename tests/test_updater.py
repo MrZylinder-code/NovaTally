@@ -232,21 +232,30 @@ class ModusTest(unittest.TestCase):
         if sys.platform != "win32":
             self.assertFalse(updater.is_installed_copy("C:/irgendwo/NovaTally.exe"))
 
-    def test_installer_ohne_rueckfragen_starten(self):
+    def installer_aufruf(self, installed):
         calls = []
-        orig_mode, orig_download = updater.mode, updater.download_verified
+        orig = updater.mode, updater.download_verified, updater.is_installed_copy
         updater.mode = lambda: "setup"
         updater.download_verified = lambda info, target, kind="exe": Path(target, updater.SETUP_NAME)
+        updater.is_installed_copy = lambda exe=None: installed
         try:
             self.assertIsNone(updater.install({}, launcher=lambda *a: calls.append(a)))
         finally:
-            updater.mode, updater.download_verified = orig_mode, orig_download
+            updater.mode, updater.download_verified, updater.is_installed_copy = orig
         self.assertEqual(len(calls), 1)
         path, args = calls[0]
+        shutil.rmtree(Path(path).parent, ignore_errors=True)
         self.assertTrue(path.endswith(updater.SETUP_NAME))
+        return args
+
+    def test_installation_ohne_rueckfragen_aktualisieren(self):
+        args = self.installer_aufruf(installed=True)
         for flag in ("/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/STARTAPP=1"):
             self.assertIn(flag, args.split())
-        shutil.rmtree(Path(path).parent, ignore_errors=True)
+
+    def test_nicht_installiert_mit_assistent(self):
+        # z. B. selbst gebauter Programmordner: nicht ungefragt in den Standardordner installieren
+        self.assertEqual(self.installer_aufruf(installed=False), "")
 
     def test_gleicher_unterordner_wie_beim_bau(self):
         sys.path.insert(0, str(ROOT / "tools"))
