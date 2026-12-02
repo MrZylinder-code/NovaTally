@@ -1,4 +1,4 @@
-# Baut dist\NovaTally-Setup.exe mit Inno Setup (erwartet dist\NovaTally.exe).
+# Baut dist\NovaTally-Setup.exe und dist\NovaTally-WebSetup.exe mit Inno Setup (erwartet dist\NovaTally\).
 # Fehlt Inno Setup, wird es per winget oder Chocolatey installiert (falls vorhanden).
 # Aufruf:  pwsh tools/build_installer.ps1
 $ErrorActionPreference = "Stop"
@@ -28,7 +28,10 @@ if (-not $iscc) {
   $iscc = Find-Iscc
 }
 if (-not $iscc) { throw "Inno Setup (ISCC.exe) nicht gefunden. Bitte von https://jrsoftware.org/isdl.php installieren." }
-if (-not (Test-Path "dist\NovaTally.exe")) { throw "dist\NovaTally.exe fehlt - zuerst tools\build_exe.py ausfuehren." }
+# Der Installer enthaelt den Programmordner (onedir), nicht die portable EXE
+if (-not (Test-Path "dist\NovaTally\NovaTally.exe") -or -not (Test-Path "dist\NovaTally\_internal")) {
+  throw "dist\NovaTally\ (Programmordner) fehlt - zuerst tools\build_exe.py ausfuehren."
+}
 
 $version = (python -c "import novatally; print(novatally.__version__)").Trim()
 Write-Host "Baue Installer fuer Version $version mit $iscc"

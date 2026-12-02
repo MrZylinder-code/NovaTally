@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title NovaTally bauen
 echo.
 echo  =============================================
-echo   NovaTally - baut die Datei dist\NovaTally.exe
+echo   NovaTally - baut dist\NovaTally\ und dist\NovaTally.exe
 echo  =============================================
 echo.
 
@@ -24,7 +24,7 @@ if errorlevel 1 (
   goto :fehler
 )
 
-rem --- Laeuft NovaTally noch? Dann kann die EXE nicht ueberschrieben werden ---
+rem --- Laeuft NovaTally noch? Dann koennen die Dateien nicht ueberschrieben werden ---
 tasklist /FI "IMAGENAME eq NovaTally.exe" 2>nul | find /I "NovaTally.exe" >nul
 if not errorlevel 1 (
   echo NovaTally laeuft gerade. Bitte erst ueber das Tray-Symbol beenden.
@@ -44,7 +44,7 @@ echo [2/4] Pakete installieren (psutil, pystray, Pillow, PyInstaller) ...
 echo [3/4] Symbol pruefen ...
 if not exist "novatally\web\icon.ico" "%VPY%" tools\make_icon.py || goto :fehler
 
-echo [4/4] NovaTally.exe bauen (dauert ca. 1 Minute) ...
+echo [4/4] NovaTally bauen - Programmordner und portable EXE (dauert 1-3 Minuten) ...
 "%VPY%" tools\build_exe.py || goto :fehler
 
 rem --- Optional: Installer bauen, wenn Inno Setup installiert ist ---
@@ -61,8 +61,10 @@ if defined ISCC (
 )
 
 echo.
-echo  Fertig!  Die App liegt hier:  %CD%\dist\NovaTally.exe
-echo  Doppelklick darauf startet NovaTally.
+echo  Fertig!
+echo   Portable EXE:   %CD%\dist\NovaTally.exe
+echo   Programmordner: %CD%\dist\NovaTally\  (NovaTally.exe darin nur zusammen mit _internal verwenden)
+echo  Doppelklick auf eine der beiden NovaTally.exe startet NovaTally.
 echo.
 start "" explorer "%CD%\dist"
 pause

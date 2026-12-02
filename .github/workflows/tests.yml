@@ -56,24 +56,28 @@ jobs:
         shell: pwsh
         run: ./tools/install_pyinstaller.ps1
 
-      - name: NovaTally.exe bauen (wie build.bat)
+      - name: NovaTally bauen – Programmordner und portable EXE (wie build.bat)
         run: python tools/build_exe.py
 
-      - name: Versionsinfos in der EXE prüfen
+      - name: Beide Varianten prüfen (Aufbau, Versionsinfos, Größe)
         shell: pwsh
-        run: |
-          $v = (Get-Item dist\NovaTally.exe).VersionInfo
-          $code = python -c "import novatally; print(novatally.__version__)"
-          Write-Host "$($v.ProductName) $($v.ProductVersion) - $($v.FileDescription)"
-          if ($v.ProductName -ne "NovaTally" -or $v.ProductVersion -ne $code) { throw "Versionsinfos fehlen oder passen nicht ($code)" }
+        run: ./tools/check_build.ps1
 
-      - name: EXE starten und Oberfläche abrufen
+      - name: Portable EXE starten und Oberfläche abrufen
         shell: pwsh
         run: ./tools/smoke_test.ps1 -Exe dist\NovaTally.exe
 
-      - name: Neustart nach Update prüfen (eigener Temp-Ordner)
+      - name: Programmordner starten und Oberfläche abrufen
+        shell: pwsh
+        run: ./tools/smoke_test.ps1 -Exe dist\NovaTally\NovaTally.exe
+
+      - name: Neustart nach Update prüfen – portable EXE (eigener Temp-Ordner)
         shell: pwsh
         run: ./tools/restart_test.ps1 -Exe dist\NovaTally.exe
+
+      - name: Neustart nach Update prüfen – Programmordner
+        shell: pwsh
+        run: ./tools/restart_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
       - name: Installer bauen (Inno Setup)
         shell: pwsh
@@ -99,6 +103,7 @@ jobs:
           name: NovaTally-exe
           path: |
             dist/NovaTally.exe
+            dist/NovaTally/
             dist/NovaTally-Setup.exe
             dist/NovaTally-WebSetup.exe
           retention-days: 7
