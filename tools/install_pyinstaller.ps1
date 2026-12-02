@@ -8,7 +8,8 @@
 # Aufruf (im Projektordner):  ./tools/install_pyinstaller.ps1
 $ErrorActionPreference = "Stop"
 $env:PYINSTALLER_COMPILE_BOOTLOADER = "1"
-python -m pip install --disable-pip-version-check -q --no-binary pyinstaller --no-cache-dir pyinstaller
+# --force-reinstall: Ein schon installiertes PyInstaller (z. B. aus build.bat) würde sonst einfach behalten
+python -m pip install --disable-pip-version-check -q --upgrade --force-reinstall --no-binary pyinstaller --no-cache-dir pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller konnte nicht aus dem Quellcode installiert werden" }
 
 # Prüfen, dass der Starter wirklich selbst gebaut wurde: Er muss sich vom Starter im offiziellen Wheel unterscheiden

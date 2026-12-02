@@ -41,6 +41,11 @@ Python wird in beiden Fällen nicht gebraucht.
 4. `dist\NovaTally.exe` starten. Wenn du willst, legst du die EXE vorher an einen festen Ort
    (z. B. `C:\Tools\NovaTally.exe`) und startest sie von dort, denn der Autostart merkt sich diesen Pfad.
 
+`build.bat` nutzt das fertige PyInstaller mit seinem Standard-Starter, den der Microsoft Defender gelegentlich
+fälschlich meldet. Hast du die Visual Studio Build Tools (C++) installiert, kompiliert
+`powershell -File tools\install_pyinstaller.ps1` (in der aktivierten `.venv`) den Starter selbst, wie es die
+Release-Builds tun.
+
 Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Windows-Autostart ein
 (abschaltbar unter *Einstellungen*). Danach läuft die App im Infobereich unten rechts weiter
 (Symbol: blaues Quadrat mit Play-Zeichen; eventuell hinter dem Pfeil `^` versteckt).
