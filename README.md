@@ -43,7 +43,7 @@ Python wird in beiden Fällen nicht gebraucht.
 
 `build.bat` nutzt das fertige PyInstaller mit seinem Standard-Starter, den der Microsoft Defender gelegentlich
 fälschlich meldet. Hast du die Visual Studio Build Tools (C++) installiert, kompiliert
-`powershell -File tools\install_pyinstaller.ps1` (in der aktivierten `.venv`) den Starter selbst, wie es die
+`powershell -ExecutionPolicy Bypass -File tools\install_pyinstaller.ps1` (in der aktivierten `.venv`) den Starter selbst, wie es die
 Release-Builds tun.
 
 Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Windows-Autostart ein
