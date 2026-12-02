@@ -67,23 +67,6 @@ jobs:
           Write-Host "$($v.ProductName) $($v.ProductVersion) - $($v.FileDescription)"
           if ($v.ProductName -ne "NovaTally" -or $v.ProductVersion -ne $code) { throw "Versionsinfos fehlen oder passen nicht ($code)" }
 
-      - name: Microsoft Defender prüft die EXE (informativ)
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate
-          Get-MpComputerStatus | Format-List AMProductVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated, RealTimeProtectionEnabled, IsTamperProtected
-          Get-MpPreference | Format-List MAPSReporting, SubmitSamplesConsent, CloudBlockLevel
-          # GEGENPROBE (vorübergehend): die v1.7.0-EXE, die beim User als Bearfoos.A!ml gemeldet wurde
-          Set-MpPreference -MAPSReporting Advanced -CloudBlockLevel High -CloudExtendedTimeout 50 -SubmitSamplesConsent NeverSend
-          Get-MpPreference | Format-List MAPSReporting, SubmitSamplesConsent, CloudBlockLevel
-          Invoke-WebRequest "https://github.com/MrZylinder-code/NovaTally/releases/download/v1.7.0/NovaTally.exe" -OutFile "$env:RUNNER_TEMP\alt-170.exe"
-          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$env:RUNNER_TEMP\alt-170.exe" -DisableRemediation
-          Write-Host "GEGENPROBE v1.7.0 Exit-Code: $LASTEXITCODE"
-          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\dist\NovaTally.exe" -DisableRemediation
-          Write-Host "Exit-Code des Scans: $LASTEXITCODE (0 = nichts gefunden, 2 = Bedrohung gefunden)"
-          if ($LASTEXITCODE -eq 2) { throw "Defender meldet die EXE" }
-
       - name: EXE starten und Oberfläche abrufen
         shell: pwsh
         run: ./tools/smoke_test.ps1 -Exe dist\NovaTally.exe
