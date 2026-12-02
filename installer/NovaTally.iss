@@ -8,7 +8,7 @@
 ;
 ; Standard: Installation nur für den aktuellen Benutzer nach %LOCALAPPDATA%\Programs\NovaTally –
 ; ohne Administratorrechte. Updates aus NovaTally heraus laden den neuen Installer und starten ihn mit
-; /SILENT /STARTAPP=1 (ohne Rückfragen, startet NovaTally danach wieder).
+; /SILENT /STARTAPP=1 (ohne Rückfragen, startet NovaTally danach wieder – bei Abbruch die bisherige Version).
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -166,6 +166,9 @@ Filename: "{app}\{#MyAppExe}"; Flags: nowait runasoriginaluser; Check: StartAfte
 #endif
 
 [Code]
+var
+  InstallDone: Boolean;  { bis zum Ende installiert (ssDone) }
+
 function IsWebView2Installed(): Boolean;
 var
   V: String;
@@ -354,6 +357,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssDone then
+    InstallDone := True;
   if CurStep = ssPostInstall then
   begin
 #ifndef WebSetup
@@ -364,6 +369,24 @@ begin
     if (not WizardSilent()) and (not IsWebView2Installed()) then
       if MsgBox(CustomMessage('WebViewAsk'), mbConfirmation, MB_YESNO) = IDYES then
         InstallWebView2();
+  end;
+end;
+
+{ Stilles Update aus NovaTally gescheitert oder abgebrochen: NovaTally hat sich schon beendet. Die bisherige
+  Version wieder starten, damit weiter erfasst wird (Fehlermeldungen zeigt Setup selbst, /SILENT unterdrückt sie nicht). }
+procedure DeinitializeSetup();
+var
+  Exe: String;
+  Rc: Integer;
+begin
+  if InstallDone or not StartAfterUpdate() then
+    Exit;
+  try
+    Exe := ExpandConstant('{app}\{#MyAppExe}');
+    if FileExists(Exe) then
+      ExecAsOriginalUser(Exe, '', '', SW_SHOWNORMAL, ewNoWait, Rc);
+  except
+    // Installationsordner steht noch nicht fest - nichts zu starten
   end;
 end;
 

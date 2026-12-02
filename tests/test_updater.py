@@ -249,9 +249,12 @@ class ModusTest(unittest.TestCase):
         return args
 
     def test_installation_ohne_rueckfragen_aktualisieren(self):
-        args = self.installer_aufruf(installed=True)
-        for flag in ("/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/STARTAPP=1"):
-            self.assertIn(flag, args.split())
+        args = self.installer_aufruf(installed=True).split()
+        for flag in ("/SILENT", "/NORESTART", "/STARTAPP=1"):
+            self.assertIn(flag, args)
+        # Fehler beim Update soll der Nutzer sehen (z. B. gesperrte Datei: Wiederholen/Abbrechen)
+        self.assertNotIn("/SUPPRESSMSGBOXES", args)
+        self.assertNotIn("/VERYSILENT", args)
 
     def test_nicht_installiert_mit_assistent(self):
         # z. B. selbst gebauter Programmordner: nicht ungefragt in den Standardordner installieren
