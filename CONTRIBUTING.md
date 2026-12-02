@@ -44,8 +44,11 @@ Unter Windows startet `start.bat` die App mit Tray, `build.bat` baut die EXE.
    git tag v1.1.0
    git push origin v1.1.0
    ```
-3. Der Workflow „Release“ prüft, dass Tag und Version zusammenpassen, testet, baut `NovaTally.exe`,
-   startet sie probeweise und veröffentlicht sie mit Prüfsumme und Changelog-Text unter *Releases*.
+3. Der Workflow „Release“ prüft, dass Tag und Version zusammenpassen, testet, baut den Programmordner
+   (für die Installer) und die portable `NovaTally.exe`, startet beide probeweise, baut und testet
+   `NovaTally-Setup.exe` und `NovaTally-WebSetup.exe` und veröffentlicht die drei EXE-Dateien mit Prüfsummen und
+   Changelog-Text unter *Releases*. `NovaTally.exe` muss im Release bleiben: Versionen bis 1.8.0 laden beim Update
+   genau diese Datei, ab 1.8.0 installierte Versionen laden `NovaTally-Setup.exe`, der Web-Installer ebenfalls.
 
 ## Fehler melden
 
