@@ -50,10 +50,31 @@ jobs:
           python-version: "3.12"
 
       - name: Pakete installieren
-        run: python -m pip install --disable-pip-version-check -q -r requirements.txt pyinstaller
+        run: python -m pip install --disable-pip-version-check -q -r requirements.txt
+
+      - name: PyInstaller mit selbst kompiliertem Starter (weniger Defender-Fehlalarme)
+        shell: pwsh
+        run: ./tools/install_pyinstaller.ps1
 
       - name: NovaTally.exe bauen (wie build.bat)
         run: python tools/build_exe.py
+
+      - name: Versionsinfos in der EXE prüfen
+        shell: pwsh
+        run: |
+          $v = (Get-Item dist\NovaTally.exe).VersionInfo
+          $code = python -c "import novatally; print(novatally.__version__)"
+          Write-Host "$($v.ProductName) $($v.ProductVersion) - $($v.FileDescription)"
+          if ($v.ProductName -ne "NovaTally" -or $v.ProductVersion -ne $code) { throw "Versionsinfos fehlen oder passen nicht ($code)" }
+
+      - name: Microsoft Defender prüft die EXE (informativ)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate | Out-Null
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\dist\NovaTally.exe" -DisableRemediation
+          Write-Host "Exit-Code des Scans: $LASTEXITCODE (0 = nichts gefunden, 2 = Bedrohung gefunden)"
+          if ($LASTEXITCODE -eq 2) { throw "Defender meldet die EXE" }
 
       - name: EXE starten und Oberfläche abrufen
         shell: pwsh

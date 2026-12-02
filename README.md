@@ -141,6 +141,14 @@ Läuft NovaTally aus einem Git-Ordner (`start.bat`), holt derselbe Button den ne
 Gesucht wird nur auf Klick; „Beim Start automatisch suchen“ ist standardmäßig aus. Liegt die EXE in einem Ordner
 ohne Schreibrechte (z. B. `C:\Program Files`), lade die neue Version manuell unter Releases herunter.
 
+**Windows meldet einen Virus (z. B. „Trojan:Win32/Bearfoos.A!ml“) – was nun?**
+Das ist ein Fehlalarm. NovaTally ist mit PyInstaller gebaut und nicht signiert; solche Programme stuft die
+lernende Erkennung des Microsoft Defender (Endung `!ml`) manchmal fälschlich als Schadsoftware ein. Seit 1.8.0
+nutzt NovaTally einen selbst kompilierten Starter, was solche Fehlalarme deutlich seltener macht. Passiert es
+trotzdem: Prüfsumme der Datei mit der im Release vergleichen, die Datei bei Microsoft als Fehlalarm melden
+([Formular](https://www.microsoft.com/en-us/wdsi/filesubmission), „Incorrectly detected“) und gern ein Issue
+öffnen. Der Quellcode liegt hier offen, gebaut wird ausschließlich von GitHub Actions.
+
 **Kann ich mehrere NovaTally.exe auf dem PC haben?**
 Ja, aber es läuft immer nur eine gleichzeitig, und alle teilen dieselben Daten. Ein Update ersetzt nur die Datei,
 die gerade läuft. Am einfachsten: nur die installierte Version behalten und andere Kopien löschen. Startest du

@@ -5,10 +5,43 @@ Aufruf (im Projektordner, mit installiertem PyInstaller):  python tools/build_ex
 """
 
 import os
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def version_info(version):
+    """Inhalt der Versionsdatei für PyInstaller (--version-file): Produktname, Version, Beschreibung in der EXE.
+
+    EXE-Dateien ohne diese Angaben stuft der Microsoft Defender eher als verdächtig ein.
+    """
+    nums = [int(x) for x in re.findall(r"\d+", version)[:4]]
+    nums += [0] * (4 - len(nums))
+    vt = tuple(nums)
+    strings = [
+        ("CompanyName", "MrZylinder-code"),
+        ("FileDescription", "NovaTally - Spielzeit-Tracker"),
+        ("FileVersion", version),
+        ("InternalName", "NovaTally"),
+        ("LegalCopyright", "Copyright (c) 2026 MrZylinder-code, MIT-Lizenz"),
+        ("OriginalFilename", "NovaTally.exe"),
+        ("ProductName", "NovaTally"),
+        ("ProductVersion", version),
+    ]
+    table = ",\n          ".join(f"StringStruct({k!r}, {v!r})" for k, v in strings)
+    return f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={vt}, prodvers={vt}, mask=0x3f, flags=0x0, OS=0x40004,
+                    fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040704B0', [
+          {table}])]),
+    VarFileInfo([VarStruct('Translation', [0x0407, 1200])])
+  ]
+)
+"""
 
 
 def main():
@@ -31,6 +64,14 @@ def main():
             extra += [flag, module]
         except Exception:  # noqa: BLE001 – nicht installiert: Fenster fällt auf Edge zurück
             print(f"Hinweis: {module} nicht installiert – wird nicht eingepackt")
+    if sys.platform == "win32":
+        sys.path.insert(0, str(ROOT))
+        from novatally import __version__
+
+        vfile = os.path.join(tempfile.mkdtemp(prefix="novatally-build-"), "version_info.txt")
+        with open(vfile, "w", encoding="utf-8") as f:
+            f.write(version_info(__version__))
+        extra += ["--version-file", vfile]
     PyInstaller.__main__.run([
         *extra,
         "--noconfirm", "--clean", "--log-level", "WARN",

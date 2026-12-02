@@ -21,6 +21,14 @@ Komfort:
   zählt. Statistiken, Diagramme und Verlauf zeigen weiterhin nur die Zeit aus NovaTally. Wiederholbar und wieder
   entfernbar.
 
+Weniger Virus-Fehlalarme:
+
+- Der Microsoft Defender hat `NovaTally.exe` teils fälschlich als Trojaner gemeldet („Trojan:Win32/Bearfoos.A!ml“),
+  wodurch z. B. der Web-Installer abbrach. Die EXE wird jetzt mit einem selbst kompilierten PyInstaller-Starter
+  gebaut statt mit dem mitgelieferten, den auch viele Schadprogramme nutzen, und trägt Versionsinfos (Produktname,
+  Version, Beschreibung). Beides senkt die Zahl solcher Fehlalarme; ausschließen lässt es sich ohne Code-Signatur
+  nicht. Die FAQ erklärt, was dann zu tun ist.
+
 ## 1.7.0
 
 Datenpflege:
