@@ -75,6 +75,8 @@ jobs:
           Get-MpComputerStatus | Format-List AMProductVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated, RealTimeProtectionEnabled, IsTamperProtected
           Get-MpPreference | Format-List MAPSReporting, SubmitSamplesConsent, CloudBlockLevel
           # GEGENPROBE (vorübergehend): die v1.7.0-EXE, die beim User als Bearfoos.A!ml gemeldet wurde
+          Set-MpPreference -MAPSReporting Advanced -CloudBlockLevel High -CloudExtendedTimeout 50 -SubmitSamplesConsent NeverSend
+          Get-MpPreference | Format-List MAPSReporting, SubmitSamplesConsent, CloudBlockLevel
           Invoke-WebRequest "https://github.com/MrZylinder-code/NovaTally/releases/download/v1.7.0/NovaTally.exe" -OutFile "$env:RUNNER_TEMP\alt-170.exe"
           & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$env:RUNNER_TEMP\alt-170.exe" -DisableRemediation
           Write-Host "GEGENPROBE v1.7.0 Exit-Code: $LASTEXITCODE"
