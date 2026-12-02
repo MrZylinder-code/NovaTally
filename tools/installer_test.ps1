@@ -24,7 +24,9 @@ $updateArgs = (python -c "from novatally import updater; print(updater.SETUP_ARG
 
 function Run-Setup([string]$file, [string[]]$setupArgs) {
   $log = Join-Path $tmp ("NovaTally-Setup-" + [guid]::NewGuid() + ".log")
-  $p = Start-Process -FilePath $file -ArgumentList ($setupArgs + "/LOG=`"$log`"") -PassThru -Wait
+  # Nicht -Wait: Das wartet auch auf Kindprozesse - und nach einem Update startet der Installer NovaTally
+  $p = Start-Process -FilePath $file -ArgumentList ($setupArgs + "/LOG=`"$log`"") -PassThru
+  if (-not $p.WaitForExit(300000)) { throw "Setup $file ist nach 5 Minuten noch nicht fertig" }
   if ($p.ExitCode -ne 0) {
     if (Test-Path $log) { Get-Content $log | Select-Object -Last 30 }
     throw "Setup $file endete mit Code $($p.ExitCode)"

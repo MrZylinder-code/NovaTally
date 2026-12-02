@@ -21,7 +21,8 @@ function Check([bool]$cond, [string]$msg) {
 function Run-WebSetup([string]$file, [string]$target) {
   $log = "$target-setup.log"
   $p = Start-Process -FilePath $file -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER",
-    "/DIR=`"$target`"", "/MERGETASKS=`"!autostart,!desktopicon`"", "/LOG=`"$log`"", "/SETUPLOG=`"$target-inner.log`"") -PassThru -Wait
+    "/DIR=`"$target`"", "/MERGETASKS=`"!autostart,!desktopicon`"", "/LOG=`"$log`"", "/SETUPLOG=`"$target-inner.log`"") -PassThru
+  if (-not $p.WaitForExit(300000)) { throw "Web-Installer $file ist nach 5 Minuten noch nicht fertig" }
   return $p.ExitCode
 }
 function Show-Logs([string]$target) {
