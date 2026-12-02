@@ -398,6 +398,14 @@ class VorherGespieltTest(unittest.TestCase):
         self.assertEqual(next(x for x in stats.games_list(self.db, NOW) if x["id"] == g["id"])["prior"],
                          100 * 3600 - 5400)
 
+    def test_zusammengefuehrte_steam_eintraege_ziehen_einmal_ab(self):
+        a = self.db.get_or_create_game("steam:1", "Spiel (alt)", "steam", "1")
+        b = self.db.get_or_create_game("steam:2", "Spiel", "steam", "2")
+        self.db.add_session(b["id"], NOW - 50 * 3600, NOW)               # 50 h von NovaTally gezählt
+        self.db.merge_games(a["id"], b["id"])
+        self.db.import_prior_times("steam", {"steam:1": 80 * 3600, "steam:2": 30 * 3600}, NOW)
+        self.assertEqual(self.db.prior_detail(b["id"])["seconds"], 60 * 3600)   # 110 h − 50 h
+
     def test_alte_datenbank(self):
         path = Path(self.tmp.name) / "alt.db"
         con = sqlite3.connect(path)

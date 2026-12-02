@@ -414,16 +414,20 @@ class Database:
         now = int(time.time() if now is None else now)
         rows, known = [], 0
         with self.lock:
+            # Zusammengeführte Einträge teilen sich ein Ziel: dessen gezählte Zeit nur einmal abziehen
+            groups = {}  # Ziel-ID (bzw. Schlüssel bei unbekannten Spielen) -> [(key, Sekunden, bekannt)]
             for key, seconds in seconds_by_key.items():
                 game = self.game_by_key(key)
-                counted = 0
-                if game:
-                    target = self.resolve(game["id"])
-                    counted = self.game_seconds(target["id"])
-                before = max(0, int(seconds) - int(counted))
-                if before > 0:
-                    rows.append((key, before, source, now))
-                    known += 1 if game else 0
+                target = self.resolve(game["id"]) if game else None
+                groups.setdefault(target["id"] if target else key, []).append((key, int(seconds), bool(game)))
+            for gid, items in groups.items():
+                rest = int(self.game_seconds(gid)) if isinstance(gid, int) else 0
+                for key, seconds, is_known in sorted(items, key=lambda x: (-x[1], x[0])):
+                    sub = min(rest, seconds)
+                    rest -= sub
+                    if seconds - sub > 0:
+                        rows.append((key, seconds - sub, source, now))
+                        known += 1 if is_known else 0
             self.conn.execute("BEGIN")
             try:
                 self.conn.execute("DELETE FROM prior_time WHERE source=?", (source,))
