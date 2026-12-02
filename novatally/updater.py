@@ -42,6 +42,15 @@ CONTENTS_DIR = "_internal"  # Unterordner des Programmordners (tools/build_exe.p
 # gebauter Ordner, portable EXE in einem geschützten Ordner), erscheint der normale Assistent – sonst würde
 # ungefragt woanders installiert.
 SETUP_ARGS = "/SILENT /NORESTART /STARTAPP=1"
+
+
+def setup_args(installed, autostart_on):
+    """Aufruf des Installers beim Update. Für die installierte Version still – und mit dem Autostart, wie er jetzt in
+    NovaTally eingestellt ist: Sonst setzt der Installer die Wahl von der ersten Installation wieder (er merkt sich
+    seine Aufgaben, nicht den Schalter in den Einstellungen)."""
+    if not installed:
+        return ""
+    return f'{SETUP_ARGS} /MERGETASKS="{"autostart" if autostart_on else "!autostart"}"'
 MAX_DOWNLOAD = 300 * 1024 * 1024
 ROOT = Path(__file__).resolve().parent.parent
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0  # CREATE_NO_WINDOW: kein Konsolenfenster für git
@@ -399,7 +408,10 @@ def install(info, launcher=None):
     m = mode()
     if m == "setup":
         path = download_verified(info, tempfile.mkdtemp(prefix="novatally-update-"), kind="setup")
-        (launcher or _launch)(str(path), SETUP_ARGS if is_installed_copy() else "")
+        from . import autostart
+
+        installed = is_installed_copy()
+        (launcher or _launch)(str(path), setup_args(installed, installed and autostart.is_enabled()))
         return None
     if m == "exe":
         exe = Path(sys.executable)

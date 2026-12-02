@@ -232,16 +232,19 @@ class ModusTest(unittest.TestCase):
         if sys.platform != "win32":
             self.assertFalse(updater.is_installed_copy("C:/irgendwo/NovaTally.exe"))
 
-    def installer_aufruf(self, installed):
+    def installer_aufruf(self, installed, autostart_on=True):
+        from novatally import autostart
+
         calls = []
-        orig = updater.mode, updater.download_verified, updater.is_installed_copy
+        orig = updater.mode, updater.download_verified, updater.is_installed_copy, autostart.is_enabled
         updater.mode = lambda: "setup"
         updater.download_verified = lambda info, target, kind="exe": Path(target, updater.SETUP_NAME)
         updater.is_installed_copy = lambda exe=None: installed
+        autostart.is_enabled = lambda: autostart_on
         try:
             self.assertIsNone(updater.install({}, launcher=lambda *a: calls.append(a)))
         finally:
-            updater.mode, updater.download_verified, updater.is_installed_copy = orig
+            updater.mode, updater.download_verified, updater.is_installed_copy, autostart.is_enabled = orig
         self.assertEqual(len(calls), 1)
         path, args = calls[0]
         shutil.rmtree(Path(path).parent, ignore_errors=True)
@@ -255,6 +258,13 @@ class ModusTest(unittest.TestCase):
         # Fehler beim Update soll der Nutzer sehen (z. B. gesperrte Datei: Wiederholen/Abbrechen)
         self.assertNotIn("/SUPPRESSMSGBOXES", args)
         self.assertNotIn("/VERYSILENT", args)
+
+    def test_autostart_aus_den_einstellungen_bleibt(self):
+        # Der Installer merkt sich seine Aufgaben von der ersten Installation – maßgeblich ist aber der Schalter in
+        # NovaTally. Sonst wäre ein später eingeschalteter Autostart nach dem Update wieder weg (und umgekehrt).
+        self.assertIn('/MERGETASKS="autostart"', self.installer_aufruf(installed=True, autostart_on=True))
+        self.assertIn('/MERGETASKS="!autostart"', self.installer_aufruf(installed=True, autostart_on=False))
+        self.assertEqual(updater.setup_args(False, True), "")
 
     def test_nicht_installiert_mit_assistent(self):
         # z. B. selbst gebauter Programmordner: nicht ungefragt in den Standardordner installieren

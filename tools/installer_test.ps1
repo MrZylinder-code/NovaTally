@@ -1,7 +1,8 @@
 # Testet dist\NovaTally-Setup.exe (installiert den Programmordner NovaTally.exe + _internal):
 #   1) frisch installieren, starten
 #   2) erneut installieren (Update-Fall) - alte Reste in _internal und vom Update-Button verschwinden
-#   3) Update so, wie NovaTally es selbst startet (still, ohne Ordnerangabe) - NovaTally startet danach wieder
+#   3) Update so, wie NovaTally es selbst startet (still, ohne Ordnerangabe) - NovaTally startet danach wieder,
+#      der Autostart bleibt so, wie er in NovaTally eingestellt ist (nicht wie bei der ersten Installation)
 #   4) deinstallieren - Spieldaten bleiben
 #   5) Update ueber eine installierte Einzel-EXE-Version (v1.7.0 aus den GitHub-Releases), die dabei noch laeuft
 # Aufruf:  pwsh tools/installer_test.ps1 [-OldVersion v1.7.0]
@@ -20,7 +21,6 @@ $dataMarker = Join-Path $env:APPDATA "NovaTally\installer-test.txt"
 $headers = @{ "X-NovaTally" = "1" }
 $base = "http://127.0.0.1:47815"
 $version = (python -c "import novatally; print(novatally.__version__)").Trim()
-$updateArgs = (python -c "from novatally import updater; print(updater.SETUP_ARGS)").Trim()
 
 function Run-Setup([string]$file, [string[]]$setupArgs) {
   $log = Join-Path $tmp ("NovaTally-Setup-" + [guid]::NewGuid() + ".log")
@@ -57,6 +57,10 @@ function Stop-All {
     Start-Sleep -Milliseconds 500
   }
 }
+function Update-Args {
+  # Genau der Aufruf, den NovaTally beim Update verwendet - mit dem Autostart-Zustand aus der Registry
+  return (python -c "from novatally import autostart, updater; print(updater.setup_args(True, autostart.is_enabled()))").Trim()
+}
 function Is-Onedir([string]$target) {
   return (Test-Path "$target\NovaTally.exe") -and (Test-Path "$target\_internal" -PathType Container)
 }
@@ -88,14 +92,32 @@ try {
   Check (-not (Test-Path "$dir\NovaTally.old.exe") -and -not (Test-Path "$dir\NovaTally.new.exe")) "Reste des Update-Buttons entfernt"
   Check (Is-Onedir $dir) "Programmordner nach dem Update vollstaendig"
 
-  # 3) Update wie aus NovaTally heraus: ohne /DIR, still, NovaTally startet danach selbst wieder
+  # 3) Update wie aus NovaTally heraus: ohne /DIR, still, NovaTally startet danach selbst wieder.
+  #    Vorher wurde der Autostart in NovaTally ausgeschaltet (installiert war er mit Autostart).
   $env:NOVATALLY_DATA = Join-Path $tmp ("novatally-update-" + [guid]::NewGuid())
+  Remove-ItemProperty -Path $runKey -Name NovaTally
+  $updateArgs = Update-Args
   Write-Host "Update-Aufruf wie in NovaTally: $updateArgs"
   Run-Setup $setup ($updateArgs -split " ")
   $ping = Wait-Ping 40
   Check ($ping -and $ping.version -eq $version) "NovaTally nach dem stillen Update wieder gestartet (Version $($ping.version))"
   Check (-not (Test-Path "$env:LOCALAPPDATA\Programs\NovaTally\NovaTally.exe")) "in den bisherigen Ordner installiert, nicht in den Standardordner"
   Check (Is-Onedir $dir) "Programmordner nach dem stillen Update vollstaendig"
+  Check (-not (Get-ItemProperty $runKey -Name NovaTally -ErrorAction SilentlyContinue)) "in NovaTally ausgeschalteter Autostart bleibt nach dem Update aus"
+  Check ((Get-ItemProperty "HKCU:\Software\NovaTally").InstallerAutostart -eq 0) "Autostart-Wahl fuer NovaTally angeglichen (aus)"
+  & "$dir\NovaTally.exe" --quit | Out-Null
+  Stop-All
+
+  #    Und umgekehrt: in NovaTally wieder eingeschaltet -> bleibt nach dem Update an
+  python -c "from novatally import autostart; autostart.set_enabled(True)"
+  $updateArgs = Update-Args
+  Write-Host "Update-Aufruf wie in NovaTally: $updateArgs"
+  Run-Setup $setup ($updateArgs -split " ")
+  $ping = Wait-Ping 40
+  Check ($ping -and $ping.version -eq $version) "NovaTally nach dem zweiten stillen Update wieder gestartet"
+  $run = (Get-ItemProperty $runKey -Name NovaTally -ErrorAction SilentlyContinue).NovaTally
+  Check ($run -eq "`"$dir\NovaTally.exe`" --autostart") "in NovaTally eingeschalteter Autostart bleibt an: $run"
+  Check ((Get-ItemProperty "HKCU:\Software\NovaTally").InstallerAutostart -eq 1) "Autostart-Wahl fuer NovaTally angeglichen (an)"
   & "$dir\NovaTally.exe" --quit | Out-Null
   Stop-All
   Remove-Item -Recurse -Force $env:NOVATALLY_DATA -ErrorAction SilentlyContinue
