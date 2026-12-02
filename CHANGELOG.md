@@ -28,6 +28,17 @@ Weniger Virus-Fehlalarme:
   PyInstaller-Starter gebaut statt mit dem mitgelieferten, den auch viele Schadprogramme nutzen, und trägt Versionsinfos (Produktname,
   Version, Beschreibung). Beides senkt die Zahl solcher Fehlalarme; ausschließen lässt es sich ohne Code-Signatur
   nicht. Die FAQ erklärt, was dann zu tun ist.
+- **Installiert wird jetzt ein Programmordner** (`NovaTally.exe` plus Unterordner `_internal`) statt einer einzelnen
+  EXE, die sich bei jedem Start in einen Temp-Ordner entpackt – auch das hält der Defender seltener für verdächtig,
+  und NovaTally startet etwas schneller. Eine bestehende Installation wird einfach überinstalliert; Ordner,
+  Autostart und Daten bleiben, Reste früherer Updates werden entfernt.
+- Der **Web-Installer** lädt jetzt den vollständigen `NovaTally-Setup.exe` (statt der EXE), prüft dessen
+  Prüfsumme und führt ihn still aus – er installiert also genau wie der normale Installer.
+- **Updates per Button** laufen bei installiertem NovaTally über den neuen Installer: ohne Rückfragen, mit
+  Fortschrittsanzeige, danach startet NovaTally von selbst neu. Wer mit 1.7.0 oder früher installiert hat und per
+  Button auf 1.8.0 aktualisiert, bekommt noch einmal die einzelne EXE; das nächste Update stellt dann auf den
+  Programmordner um (sofort geht es durch Überinstallieren mit `NovaTally-Setup.exe`). Die portable `NovaTally.exe`
+  gibt es weiterhin; sie ersetzt sich beim Update wie bisher selbst.
 
 ## 1.7.0
 

@@ -943,7 +943,7 @@ async function renderSettings() {
           <p class="help">${{
             exe: 'Lädt die neue NovaTally.exe aus den GitHub-Releases, prüft die Prüfsumme und startet neu.',
             git: 'Holt den neuen Stand per <code>git pull</code> aus GitHub und startet neu.',
-            setup: 'NovaTally ist in einem geschützten Ordner installiert. Das Update lädt den neuen Installer, prüft ihn und startet ihn.',
+            setup: 'Lädt den neuen Installer aus den GitHub-Releases, prüft die Prüfsumme und führt ihn aus. NovaTally startet danach wieder.',
             manual: 'Bei dieser Installation wird nur geprüft – die neue Version lädst du selbst unter Releases herunter.',
           }[st.update_mode] || ''}</p>
           <div class="update-actions"><button class="btn" id="update-check" ${st.demo ? 'disabled' : ''}>Nach Updates suchen</button>
@@ -1136,7 +1136,7 @@ async function installUpdate(u) {
   try {
     const r = await api('update/install', {});
     if (r.installer) {
-      box.innerHTML = '<div class="update-box">Der Installer wurde gestartet – folge seinen Schritten. NovaTally beendet sich jetzt und startet danach wieder.</div>';
+      box.innerHTML = '<div class="update-box">Der Installer läuft. NovaTally beendet sich jetzt und startet nach der Installation wieder.</div>';
       return;
     }
     if (!r.restarting) { box.innerHTML = '<div class="update-box">Installiert. Bitte NovaTally neu starten.</div>'; return; }

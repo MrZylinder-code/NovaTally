@@ -1,10 +1,14 @@
 ﻿; NovaTally – Installer (Inno Setup 6)
-; Bauen:  ISCC /DMyAppVersion=1.3.0 installer\NovaTally.iss              -> dist\NovaTally-Setup.exe (enthält die EXE)
+; Bauen:  ISCC /DMyAppVersion=1.3.0 installer\NovaTally.iss              -> dist\NovaTally-Setup.exe
+;           (enthält den Programmordner dist\NovaTally\ aus tools\build_exe.py: NovaTally.exe + _internal)
 ;         ISCC /DMyAppVersion=1.3.0 /DWebSetup installer\NovaTally.iss   -> dist\NovaTally-WebSetup.exe
-;           (klein; lädt beim Installieren die neueste NovaTally.exe von GitHub und prüft ihre SHA-256-Prüfsumme)
+;           (klein; lädt beim Installieren den neuesten NovaTally-Setup.exe von GitHub, prüft seine
+;            SHA-256-Prüfsumme und führt ihn still aus – installiert wird also genau wie mit dem vollen Installer)
+;         Nur für Tests: /DLatestUrl=http://127.0.0.1:8765/ /DOutputName=NovaTally-WebSetup-Test
 ;
 ; Standard: Installation nur für den aktuellen Benutzer nach %LOCALAPPDATA%\Programs\NovaTally –
-; ohne Administratorrechte, und der Update-Button kann die EXE dort selbst ersetzen.
+; ohne Administratorrechte. Updates aus NovaTally heraus laden den neuen Installer und starten ihn mit
+; /SILENT /STARTAPP=1 (ohne Rückfragen, startet NovaTally danach wieder – bei Abbruch die bisherige Version).
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -13,7 +17,10 @@
 #define MyAppExe "NovaTally.exe"
 #define MyAppURL "https://github.com/MrZylinder-code/NovaTally"
 #define WebView2Guid "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-#define LatestUrl "https://github.com/MrZylinder-code/NovaTally/releases/latest/download/"
+#define SetupName "NovaTally-Setup.exe"
+#ifndef LatestUrl
+  #define LatestUrl "https://github.com/MrZylinder-code/NovaTally/releases/latest/download/"
+#endif
 
 [Setup]
 AppId={{38FBF82F-2686-499D-BAED-00986B4A6DB2}
@@ -44,10 +51,17 @@ SetupIconFile=..\novatally\web\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName}
 OutputDir=..\dist
-#ifdef WebSetup
+#if defined(OutputName)
+OutputBaseFilename={#OutputName}
+#elif defined(WebSetup)
 OutputBaseFilename=NovaTally-WebSetup
 #else
 OutputBaseFilename=NovaTally-Setup
+#endif
+#ifdef WebSetup
+; Der Web-Installer installiert selbst nichts: Er führt den heruntergeladenen NovaTally-Setup.exe aus, und der
+; trägt auch den Deinstaller ein.
+Uninstallable=no
 #endif
 Compression=lzma2/max
 SolidCompression=yes
@@ -86,8 +100,10 @@ de.ReqWebView=Microsoft WebView2 (für das NovaTally-Fenster)
 en.ReqWebView=Microsoft WebView2 (for the NovaTally window)
 de.WebViewHint=wird nach der Installation angeboten – ohne öffnet NovaTally im Browser
 en.WebViewHint=will be offered after installation – without it NovaTally opens in your browser
-de.ReqInternet=Internetverbindung (lädt die aktuelle NovaTally-Version, ca. 22 MB)
-en.ReqInternet=Internet connection (downloads the latest NovaTally version, about 22 MB)
+de.ReqInternet=Internetverbindung (lädt den aktuellen NovaTally-Installer, ca. 25 MB)
+en.ReqInternet=Internet connection (downloads the latest NovaTally installer, about 25 MB)
+de.SetupFailed=Der heruntergeladene NovaTally-Installer ist mit einem Fehler beendet worden (%1).%n%nBitte den vollständigen Installer „NovaTally-Setup.exe“ verwenden.
+en.SetupFailed=The downloaded NovaTally installer failed (%1).%n%nPlease use the full installer "NovaTally-Setup.exe".
 de.DownloadFailed=Die aktuelle NovaTally-Version konnte nicht heruntergeladen werden:%n%n%1%n%nBitte Internetverbindung prüfen und erneut versuchen – oder den vollständigen Installer „NovaTally-Setup.exe“ verwenden.
 en.DownloadFailed=The latest NovaTally version could not be downloaded:%n%n%1%n%nPlease check your internet connection and try again – or use the full installer "NovaTally-Setup.exe".
 de.ShaInvalid=Die Prüfsummen-Datei auf GitHub ist unlesbar.
@@ -109,13 +125,18 @@ en.DeleteData=Do you also want to delete your recorded play time?%n%n(%APPDATA%\
 Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:TaskGroup}"
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:TaskGroup}"; Flags: unchecked
 
+; Nur im vollen Installer. Der Web-Installer installiert nichts selbst, sondern führt NovaTally-Setup.exe aus.
+#ifndef WebSetup
+[InstallDelete]
+; _internal immer vollständig ersetzen – keine Bibliotheken einer älteren Version zurücklassen
+Type: filesandordirs; Name: "{app}\_internal"
+; Reste des Update-Buttons der früheren Einzel-EXE (bis 1.8.0)
+Type: files; Name: "{app}\NovaTally.old.exe"
+Type: files; Name: "{app}\NovaTally.new.exe"
+
 [Files]
-#ifdef WebSetup
-; vorher in NextButtonClick heruntergeladen und per SHA-256 geprüft
-Source: "{tmp}\{#MyAppExe}"; DestDir: "{app}"; Flags: external ignoreversion
-#else
-Source: "..\dist\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
-#endif
+; Programmordner (PyInstaller „onedir“): NovaTally.exe und _internal
+Source: "..\dist\NovaTally\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
@@ -130,15 +151,24 @@ Root: HKCU; Subkey: "Software\NovaTally"; ValueType: dword; ValueName: "Installe
 ; Autostart – gleiches Format, das NovaTally selbst schreibt
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaTally"; ValueData: """{app}\{#MyAppExe}"" --autostart"; Tasks: autostart; Flags: uninsdeletevalue
 
-[Run]
-Filename: "{app}\{#MyAppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent
-
 [UninstallDelete]
-; Reste vom Update-Button
+Type: filesandordirs; Name: "{app}\_internal"
+; Reste vom Update-Button der früheren Einzel-EXE
 Type: files; Name: "{app}\NovaTally.old.exe"
 Type: files; Name: "{app}\NovaTally.new.exe"
+#endif
+
+[Run]
+Filename: "{app}\{#MyAppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent
+#ifndef WebSetup
+; Update aus NovaTally heraus (/SILENT /STARTAPP=1): danach wieder starten
+Filename: "{app}\{#MyAppExe}"; Flags: nowait runasoriginaluser; Check: StartAfterUpdate
+#endif
 
 [Code]
+var
+  InstallDone: Boolean;  { bis zum Ende installiert (ssDone) }
+
 function IsWebView2Installed(): Boolean;
 var
   V: String;
@@ -164,38 +194,65 @@ var
   Raw: AnsiString;
 begin
   Result := '';
-  if LoadStringFromFile(ExpandConstant('{tmp}\{#MyAppExe}.sha256'), Raw) then
+  if LoadStringFromFile(ExpandConstant('{tmp}\{#SetupName}.sha256'), Raw) then
     Result := Lowercase(Copy(Trim(String(Raw)), 1, 64));
   if Length(Result) <> 64 then
     RaiseException(CustomMessage('ShaInvalid'));
 end;
 
-{ Neueste NovaTally.exe laden – Inno Setup prüft die SHA-256-Prüfsumme und bricht bei Abweichung ab }
+{ Neuesten NovaTally-Setup.exe laden – Inno Setup prüft die SHA-256-Prüfsumme und bricht bei Abweichung ab }
 procedure DownloadLatest();
 var
   Sha: String;
 begin
   if WizardSilent() then
   begin
-    DownloadTemporaryFile('{#LatestUrl}{#MyAppExe}.sha256', '{#MyAppExe}.sha256', '', nil);
+    DownloadTemporaryFile('{#LatestUrl}{#SetupName}.sha256', '{#SetupName}.sha256', '', nil);
     Sha := ReadSha();
-    DownloadTemporaryFile('{#LatestUrl}{#MyAppExe}', '{#MyAppExe}', Sha, nil);
+    DownloadTemporaryFile('{#LatestUrl}{#SetupName}', '{#SetupName}', Sha, nil);
   end
   else
   begin
     DownloadPage.Clear;
-    DownloadPage.Add('{#LatestUrl}{#MyAppExe}.sha256', '{#MyAppExe}.sha256', '');
+    DownloadPage.Add('{#LatestUrl}{#SetupName}.sha256', '{#SetupName}.sha256', '');
     DownloadPage.Show;
     try
       DownloadPage.Download;
       Sha := ReadSha();
       DownloadPage.Clear;
-      DownloadPage.Add('{#LatestUrl}{#MyAppExe}', '{#MyAppExe}', Sha);
+      DownloadPage.Add('{#LatestUrl}{#SetupName}', '{#SetupName}', Sha);
       DownloadPage.Download;
     finally
       DownloadPage.Hide;
     end;
   end;
+end;
+
+{ Den geprüften NovaTally-Setup.exe still ausführen: gleicher Ordner, gleiche Aufgaben, gleiche Rechte wie hier gewählt.
+  Er beendet ein laufendes NovaTally, installiert den Programmordner und trägt den Deinstaller ein. }
+function RunFullSetup(): String;
+var
+  Params, Tasks, SetupLog: String;
+  Rc: Integer;
+begin
+  Result := '';
+  Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /DIR="' + ExpandConstant('{app}') + '" /LANG=' + ActiveLanguage();
+  if IsAdminInstallMode() then
+    Params := Params + ' /ALLUSERS'
+  else
+    Params := Params + ' /CURRENTUSER';
+  if WizardIsTaskSelected('autostart') then Tasks := 'autostart' else Tasks := '!autostart';
+  if WizardIsTaskSelected('desktopicon') then Tasks := Tasks + ',desktopicon' else Tasks := Tasks + ',!desktopicon';
+  Params := Params + ' /MERGETASKS="' + Tasks + '"';
+  { Für Tests: /SETUPLOG=<Datei> schreibt das Protokoll des heruntergeladenen Installers }
+  SetupLog := ExpandConstant('{param:SETUPLOG|}');
+  if SetupLog <> '' then
+    Params := Params + ' /LOG="' + SetupLog + '"';
+  Log('Starte ' + '{#SetupName} ' + Params);
+  if not Exec(ExpandConstant('{tmp}\{#SetupName}'), Params, '', SW_SHOW, ewWaitUntilTerminated, Rc) then
+    Result := FmtMessage(CustomMessage('SetupFailed'), [SysErrorMessage(Rc)])
+  else if Rc <> 0 then
+    Result := FmtMessage(CustomMessage('SetupFailed'), ['Code ' + IntToStr(Rc)]);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -256,7 +313,14 @@ begin
   if FileExists(Exe) then
     Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Rc);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExe}', '', SW_HIDE, ewWaitUntilTerminated, Rc);
-  Sleep(500);
+  { Zeit zum Freigeben der Dateien in _internal, bevor sie ersetzt werden }
+  Sleep(1500);
+end;
+
+{ Update aus NovaTally heraus: NovaTally startet den Installer mit /SILENT /STARTAPP=1 }
+function StartAfterUpdate(): Boolean;
+begin
+  Result := WizardSilent() and (ExpandConstant('{param:STARTAPP|0}') = '1');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -264,15 +328,18 @@ begin
   Result := '';
 #ifdef WebSetup
   { Rückfall, falls der Download noch nicht passiert ist (z. B. bei stiller Installation) }
-  if not FileExists(ExpandConstant('{tmp}\{#MyAppExe}')) then
+  if not FileExists(ExpandConstant('{tmp}\{#SetupName}')) then
   try
     DownloadLatest();
   except
     Result := FmtMessage(CustomMessage('DownloadFailed'), [GetExceptionMessage()]);
     Exit;
   end;
-#endif
   StopRunningApp();
+  Result := RunFullSetup();
+#else
+  StopRunningApp();
+#endif
 end;
 
 procedure InstallWebView2();
@@ -290,14 +357,36 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssDone then
+    InstallDone := True;
   if CurStep = ssPostInstall then
   begin
+#ifndef WebSetup
     { Der Installer entscheidet über den Autostart – auch wenn NovaTally ihn früher selbst eingetragen hat }
     if not WizardIsTaskSelected('autostart') then
       RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NovaTally');
+#endif
     if (not WizardSilent()) and (not IsWebView2Installed()) then
       if MsgBox(CustomMessage('WebViewAsk'), mbConfirmation, MB_YESNO) = IDYES then
         InstallWebView2();
+  end;
+end;
+
+{ Stilles Update aus NovaTally gescheitert oder abgebrochen: NovaTally hat sich schon beendet. Die bisherige
+  Version wieder starten, damit weiter erfasst wird (Fehlermeldungen zeigt Setup selbst, /SILENT unterdrückt sie nicht). }
+procedure DeinitializeSetup();
+var
+  Exe: String;
+  Rc: Integer;
+begin
+  if InstallDone or not StartAfterUpdate() then
+    Exit;
+  try
+    Exe := ExpandConstant('{app}\{#MyAppExe}');
+    if FileExists(Exe) then
+      ExecAsOriginalUser(Exe, '', '', SW_SHOWNORMAL, ewNoWait, Rc);
+  except
+    // Installationsordner steht noch nicht fest - nichts zu starten
   end;
 end;
 

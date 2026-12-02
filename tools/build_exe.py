@@ -1,9 +1,16 @@
-"""Baut dist/NovaTally.exe mit PyInstaller.
+"""Baut NovaTally mit PyInstaller – in zwei Varianten:
+
+- dist/NovaTally/ (Programmordner, PyInstaller „onedir“): NovaTally.exe plus Ordner _internal. Diese Variante
+  installieren NovaTally-Setup.exe und der Web-Installer. Sie entpackt sich beim Start nicht in einen Temp-Ordner,
+  was der Microsoft Defender seltener für verdächtig hält.
+- dist/NovaTally.exe (eine einzelne Datei, „onefile“): die portable Version zum Herunterladen. Ältere NovaTally-
+  Versionen (bis 1.8.0) laden beim Update genau diese Datei.
 
 Einzige Stelle mit den PyInstaller-Optionen – genutzt von build.bat und den GitHub-Workflows.
-Aufruf (im Projektordner, mit installiertem PyInstaller):  python tools/build_exe.py
+Aufruf (im Projektordner, mit installiertem PyInstaller):  python tools/build_exe.py [--variant both|onedir|onefile]
 """
 
+import argparse
 import os
 import re
 import sys
@@ -44,7 +51,42 @@ def version_info(version):
 """
 
 
-def main():
+VARIANTS = ("onedir", "onefile")
+CONTENTS_DIR = "_internal"  # Unterordner der onedir-Variante; NovaTally erkennt daran die Ordner-Installation
+
+
+def pyinstaller_args(variant, extra, web, sep, workpath, distpath):
+    """Aufrufparameter für PyInstaller – für beide Varianten gleich bis auf --onefile/--onedir."""
+    if variant not in VARIANTS:
+        raise ValueError(f"unbekannte Variante: {variant}")
+    layout = ["--onefile"] if variant == "onefile" else ["--onedir", "--contents-directory", CONTENTS_DIR]
+    return [
+        *extra,
+        "--noconfirm", "--clean", "--log-level", "WARN",
+        "--workpath", workpath, "--distpath", distpath, "--specpath", workpath,
+        "--noconsole", *layout, "--name", "NovaTally",
+        "--icon", os.path.abspath(os.path.join(web, "icon.ico")),
+        "--add-data", f"{os.path.abspath(web)}{sep}{web}",
+        "--hidden-import", "pystray._win32",
+        # Stammzertifikate für die Update-Suche (falls Windows sie noch nicht kennt)
+        "--collect-data", "certifi",
+        os.path.abspath("NovaTally.pyw"),
+    ]
+
+
+def dist_path(variant, windows):
+    """Wohin PyInstaller die Variante legt. Ohne Windows heißt die Einzeldatei „NovaTally“ wie der Programmordner –
+    sie kommt dann nach dist/portable."""
+    if variant == "onefile" and not windows:
+        return os.path.join("dist", "portable")
+    return "dist"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Baut NovaTally mit PyInstaller.")
+    parser.add_argument("--variant", choices=("both", *VARIANTS), default="both",
+                        help="onedir = Programmordner für den Installer, onefile = portable EXE (Standard: beide)")
+    args = parser.parse_args(argv)
     try:
         import PyInstaller.__main__
     except ImportError:
@@ -72,19 +114,18 @@ def main():
         with open(vfile, "w", encoding="utf-8") as f:
             f.write(version_info(__version__))
         extra += ["--version-file", vfile]
-    PyInstaller.__main__.run([
-        *extra,
-        "--noconfirm", "--clean", "--log-level", "WARN",
-        "--noconsole", "--onefile", "--name", "NovaTally",
-        "--icon", os.path.join(web, "icon.ico"),
-        "--add-data", f"{web}{sep}{web}",
-        "--hidden-import", "pystray._win32",
-        # Stammzertifikate für die Update-Suche (falls Windows sie noch nicht kennt)
-        "--collect-data", "certifi",
-        "NovaTally.pyw",
-    ])
-    exe = ROOT / "dist" / ("NovaTally.exe" if sys.platform == "win32" else "NovaTally")
-    print(f"Fertig: {exe}")
+    windows = sys.platform == "win32"
+    exe_name = "NovaTally.exe" if windows else "NovaTally"
+    variants = VARIANTS if args.variant == "both" else (args.variant,)
+    for variant in variants:
+        dist = dist_path(variant, windows)
+        # eigener Arbeitsordner je Variante, damit sich die beiden Läufe nicht in die Quere kommen
+        PyInstaller.__main__.run(pyinstaller_args(variant, extra, web, sep,
+                                                  os.path.join("build", variant), dist))
+        out = ROOT / dist / ("NovaTally" if variant == "onedir" else "") / exe_name
+        if not out.is_file():
+            sys.exit(f"PyInstaller hat {out} nicht erzeugt")
+        print(f"Fertig ({variant}): {out}")
 
 
 if __name__ == "__main__":

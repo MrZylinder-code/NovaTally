@@ -38,24 +38,28 @@ jobs:
         shell: pwsh
         run: ./tools/install_pyinstaller.ps1
 
-      - name: NovaTally.exe bauen
+      - name: NovaTally bauen – Programmordner und portable EXE
         run: python tools/build_exe.py
 
-      - name: Versionsinfos in der EXE prüfen
+      - name: Beide Varianten prüfen (Aufbau, Versionsinfos, Größe)
         shell: pwsh
-        run: |
-          $v = (Get-Item dist\NovaTally.exe).VersionInfo
-          $code = python -c "import novatally; print(novatally.__version__)"
-          Write-Host "$($v.ProductName) $($v.ProductVersion) - $($v.FileDescription)"
-          if ($v.ProductName -ne "NovaTally" -or $v.ProductVersion -ne $code) { throw "Versionsinfos fehlen oder passen nicht ($code)" }
+        run: ./tools/check_build.ps1
 
-      - name: EXE starten und prüfen
+      - name: Portable EXE starten und prüfen
         shell: pwsh
         run: ./tools/smoke_test.ps1 -Exe dist\NovaTally.exe
 
-      - name: Neustart nach Update prüfen (eigener Temp-Ordner)
+      - name: Programmordner starten und prüfen
+        shell: pwsh
+        run: ./tools/smoke_test.ps1 -Exe dist\NovaTally\NovaTally.exe
+
+      - name: Neustart nach Update prüfen – portable EXE (eigener Temp-Ordner)
         shell: pwsh
         run: ./tools/restart_test.ps1 -Exe dist\NovaTally.exe
+
+      - name: Neustart nach Update prüfen – Programmordner
+        shell: pwsh
+        run: ./tools/restart_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
       - name: Installer bauen (Inno Setup)
         shell: pwsh
@@ -87,10 +91,12 @@ jobs:
 
           ### Installation
           - **Empfohlen: NovaTally-Setup.exe** herunterladen und ausführen. Der Installer prüft die Voraussetzungen,
-            lässt dich den Ordner wählen und legt Startmenü-Eintrag und Autostart an. Keine Administratorrechte nötig.
-          - **Web-Installer:** NovaTally-WebSetup.exe ist nur wenige MB groß und lädt beim Installieren immer die
-            neueste Version (Internet nötig) – praktisch zum Weitergeben der Datei.
-          - **Ohne Installation:** NovaTally.exe an einen festen Ort legen (z. B. ``C:\Tools``) und starten.
+            lässt dich den Ordner wählen, installiert NovaTally als Programmordner und legt Startmenü-Eintrag und
+            Autostart an. Keine Administratorrechte nötig. Eine ältere Installation wird dabei einfach aktualisiert.
+          - **Web-Installer:** NovaTally-WebSetup.exe ist nur wenige MB groß. Er lädt beim Installieren den neuesten
+            NovaTally-Setup.exe (Internet nötig), prüft dessen Prüfsumme und führt ihn aus – praktisch zum Weitergeben.
+          - **Ohne Installation:** NovaTally.exe (portabel, eine einzelne Datei) an einen festen Ort legen
+            (z. B. ``C:\Tools``) und starten.
 
           Warnt Windows SmartScreen, auf *Weitere Informationen* → *Trotzdem ausführen* klicken
           (die Dateien sind noch nicht digital signiert). Kein Python nötig. Daten liegen unter ``%APPDATA%\NovaTally``.

@@ -179,6 +179,103 @@ class ReleaseTest(unittest.TestCase):
             updater.cleanup_old(cur)
             self.assertEqual(sorted(os.listdir(tmp)), ["NovaTally.exe"])
 
+    def test_kein_exe_tausch_im_programmordner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cur, new = Path(tmp, "NovaTally.exe"), Path(tmp, "NovaTally.new.exe")
+            cur.write_bytes(b"alt")
+            new.write_bytes(b"neu")
+            Path(tmp, "_internal").mkdir()
+            with self.assertRaises(UpdateError):
+                updater.swap_exe(cur, new)
+            self.assertEqual(cur.read_bytes(), b"alt")  # unverändert
+            self.assertFalse(Path(tmp, "NovaTally.old.exe").exists())
+
+
+class ModusTest(unittest.TestCase):
+    """Welcher Update-Weg für welche Installation? Programmordner nie per EXE-Tausch."""
+
+    def test_portable_einzel_exe(self):
+        m = updater.select_mode
+        self.assertEqual(m(True, True, True, False, onedir=False, installed=False), "exe")
+        self.assertEqual(m(True, True, False, False, onedir=False, installed=False), "setup")  # nicht beschreibbar
+
+    def test_programmordner_immer_per_installer(self):
+        m = updater.select_mode
+        self.assertEqual(m(True, True, True, False, onedir=True), "setup")    # beschreibbar
+        self.assertEqual(m(True, True, False, False, onedir=True), "setup")   # nicht beschreibbar
+        self.assertEqual(m(True, False, True, False, onedir=True), "manual")  # kein Windows
+
+    def test_installierte_einzel_exe_wechselt_zum_programmordner(self):
+        # z. B. Installation mit 1.7.0, per Button auf 1.8.0 (Einzel-EXE) aktualisiert: nächstes Update per Installer
+        m = updater.select_mode
+        self.assertEqual(m(True, True, True, False, onedir=False, installed=True), "setup")
+        self.assertEqual(m(False, True, True, True, onedir=False, installed=True), "git")  # Quellcode bleibt Git
+
+    def test_onedir_erkennen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, single, temp = Path(tmp, "Programm"), Path(tmp, "Tools"), Path(tmp, "Temp", "_MEI12345")
+            for d in (folder / "_internal", single, temp):
+                d.mkdir(parents=True)
+            exe, portable = folder / "NovaTally.exe", single / "NovaTally.exe"
+            # PyInstaller 6: lädt aus <EXE-Ordner>\_internal
+            self.assertTrue(updater.is_onedir(exe, meipass=str(folder / "_internal")))
+            # ältere PyInstaller-Versionen: direkt aus dem EXE-Ordner
+            self.assertTrue(updater.is_onedir(portable, meipass=str(single)))
+            # Einzel-EXE: entpackt sich in einen Temp-Ordner
+            self.assertFalse(updater.is_onedir(portable, meipass=str(temp)))
+            self.assertFalse(updater.is_onedir(portable, meipass=""))
+            # Einzel-EXE neben einem alten _internal (z. B. alter Web-Installer über eine Ordner-Installation):
+            # lieber per Installer aktualisieren als die EXE tauschen
+            self.assertTrue(updater.is_onedir(exe, meipass=str(temp)))
+
+    def test_nicht_installiert_ohne_windows(self):
+        if sys.platform != "win32":
+            self.assertFalse(updater.is_installed_copy("C:/irgendwo/NovaTally.exe"))
+
+    def installer_aufruf(self, installed, autostart_on=True):
+        from novatally import autostart
+
+        calls = []
+        orig = updater.mode, updater.download_verified, updater.is_installed_copy, autostart.is_enabled
+        updater.mode = lambda: "setup"
+        updater.download_verified = lambda info, target, kind="exe": Path(target, updater.SETUP_NAME)
+        updater.is_installed_copy = lambda exe=None: installed
+        autostart.is_enabled = lambda: autostart_on
+        try:
+            self.assertIsNone(updater.install({}, launcher=lambda *a: calls.append(a)))
+        finally:
+            updater.mode, updater.download_verified, updater.is_installed_copy, autostart.is_enabled = orig
+        self.assertEqual(len(calls), 1)
+        path, args = calls[0]
+        shutil.rmtree(Path(path).parent, ignore_errors=True)
+        self.assertTrue(path.endswith(updater.SETUP_NAME))
+        return args
+
+    def test_installation_ohne_rueckfragen_aktualisieren(self):
+        args = self.installer_aufruf(installed=True).split()
+        for flag in ("/SILENT", "/NORESTART", "/STARTAPP=1"):
+            self.assertIn(flag, args)
+        # Fehler beim Update soll der Nutzer sehen (z. B. gesperrte Datei: Wiederholen/Abbrechen)
+        self.assertNotIn("/SUPPRESSMSGBOXES", args)
+        self.assertNotIn("/VERYSILENT", args)
+
+    def test_autostart_aus_den_einstellungen_bleibt(self):
+        # Der Installer merkt sich seine Aufgaben von der ersten Installation – maßgeblich ist aber der Schalter in
+        # NovaTally. Sonst wäre ein später eingeschalteter Autostart nach dem Update wieder weg (und umgekehrt).
+        self.assertIn('/MERGETASKS="autostart"', self.installer_aufruf(installed=True, autostart_on=True))
+        self.assertIn('/MERGETASKS="!autostart"', self.installer_aufruf(installed=True, autostart_on=False))
+        self.assertEqual(updater.setup_args(False, True), "")
+
+    def test_nicht_installiert_mit_assistent(self):
+        # z. B. selbst gebauter Programmordner: nicht ungefragt in den Standardordner installieren
+        self.assertEqual(self.installer_aufruf(installed=False), "")
+
+    def test_gleicher_unterordner_wie_beim_bau(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        from build_exe import CONTENTS_DIR
+
+        self.assertEqual(updater.CONTENTS_DIR, CONTENTS_DIR)
+
 
 @unittest.skipUnless(sys.platform == "win32", "nur unter Windows")
 class WindowsSwapTest(unittest.TestCase):

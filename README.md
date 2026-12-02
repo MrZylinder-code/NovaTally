@@ -15,19 +15,23 @@ pro Spiel, pro Tag, Woche, Monat und Jahr, über alle Launcher hinweg.
 
 ## Download (Windows 10/11)
 
-Unter [Releases](https://github.com/MrZylinder-code/NovaTally/releases/latest) gibt es zwei Varianten:
+Unter [Releases](https://github.com/MrZylinder-code/NovaTally/releases/latest) gibt es drei Dateien:
 
 - **`NovaTally-Setup.exe` (empfohlen)** – ein Installations-Assistent, der
   - prüft, ob dein PC alles mitbringt (Windows 10/11, 64 Bit, WebView2 für das NovaTally-Fenster),
   - dich den Installationsordner wählen lässt (Standard: `%LOCALAPPDATA%\Programs\NovaTally`, **ohne Adminrechte**),
+  - NovaTally dort als Programmordner ablegt (`NovaTally.exe` plus Unterordner `_internal`),
   - Startmenü-Eintrag, auf Wunsch Desktop-Verknüpfung und Autostart anlegt,
   - fehlendes WebView2 direkt bei Microsoft nachinstalliert,
   - NovaTally unter *Einstellungen → Apps* sauber deinstallierbar macht (deine Spieldaten bleiben auf Wunsch erhalten).
-- **`NovaTally-WebSetup.exe`** – derselbe Assistent, aber nur wenige MB groß: lädt beim Installieren immer die
-  neueste Version von GitHub (Internet nötig) und prüft deren Prüfsumme. Praktisch, wenn du die Datei weitergibst.
-- **`NovaTally.exe` (portabel)** – ohne Installation: an einen festen Ort legen (z. B. `C:\Tools`) und starten.
+- **`NovaTally-WebSetup.exe`** – derselbe Assistent, aber nur wenige MB groß: lädt beim Installieren den neuesten
+  `NovaTally-Setup.exe` von GitHub (Internet nötig), prüft dessen Prüfsumme und führt ihn aus. Praktisch, wenn du
+  die Datei weitergibst.
+- **`NovaTally.exe` (portabel)** – eine einzelne Datei, ohne Installation: an einen festen Ort legen
+  (z. B. `C:\Tools`) und starten.
 
-Python wird in beiden Fällen nicht gebraucht.
+Python wird in keinem Fall gebraucht. Eine ältere Installation aktualisierst du, indem du den neuen Installer einfach
+darüber installierst – Ordner, Autostart und Daten bleiben.
 
 > Windows SmartScreen warnt bei noch nicht signierten Programmen („Der Computer wurde durch Windows geschützt“).
 > Dann auf „Weitere Informationen“ → „Trotzdem ausführen“ klicken. Die SHA-256-Prüfsummen stehen im Release.
@@ -37,7 +41,12 @@ Python wird in beiden Fällen nicht gebraucht.
 1. **Python installieren** (einmalig): <https://www.python.org/downloads/> → „Download Python 3.x“.
    Im Installer unten **„Add python.exe to PATH“ anhaken**, dann „Install Now“.
 2. Diesen Ordner (`NovaTally`) irgendwohin auf den PC kopieren, z. B. nach `C:\Tools\NovaTally`.
-3. **`build.bat` doppelklicken.** Das Skript richtet alles ein und baut `dist\NovaTally.exe` (dauert 1–3 Minuten).
+3. **`build.bat` doppelklicken.** Das Skript richtet alles ein und baut zwei Varianten (dauert 1–3 Minuten):
+   - `dist\NovaTally.exe` – die portable Einzeldatei,
+   - `dist\NovaTally\` – den Programmordner (`NovaTally.exe` plus `_internal`), den der Installer verwendet. Die EXE
+     darin funktioniert nur zusammen mit ihrem `_internal`-Ordner; verschieben also immer den ganzen Ordner.
+
+   Ist [Inno Setup](https://jrsoftware.org/isdl.php) installiert, baut `build.bat` zusätzlich `dist\NovaTally-Setup.exe`.
 4. `dist\NovaTally.exe` starten. Wenn du willst, legst du die EXE vorher an einen festen Ort
    (z. B. `C:\Tools\NovaTally.exe`) und startest sie von dort, denn der Autostart merkt sich diesen Pfad.
 
@@ -140,16 +149,19 @@ Die alte Version vorher über ihr Tray-Symbol beenden.
 
 **Wie aktualisiere ich NovaTally?**
 *Einstellungen → Updates → Nach Updates suchen.* Gibt es eine neue Version, zeigt NovaTally die Änderungen und
-aktualisiert sich auf Klick selbst: Die neue `NovaTally.exe` wird aus den GitHub-Releases geladen, ihre
-SHA-256-Prüfsumme geprüft, die alte Datei ersetzt und NovaTally neu gestartet. Deine Daten und der Autostart bleiben.
+aktualisiert sich auf Klick selbst. Bei einer Installation (mit `NovaTally-Setup.exe` oder dem Web-Installer) lädt
+NovaTally den neuen `NovaTally-Setup.exe` aus den GitHub-Releases, prüft seine SHA-256-Prüfsumme und führt ihn ohne
+Rückfragen aus; danach startet NovaTally von selbst neu. Bei der portablen `NovaTally.exe` wird die neue Datei
+geladen, geprüft, die alte ersetzt und NovaTally neu gestartet. Deine Daten und der Autostart bleiben in beiden Fällen.
 Läuft NovaTally aus einem Git-Ordner (`start.bat`), holt derselbe Button den neuen Stand per `git pull`.
-Gesucht wird nur auf Klick; „Beim Start automatisch suchen“ ist standardmäßig aus. Liegt die EXE in einem Ordner
-ohne Schreibrechte (z. B. `C:\Program Files`), lade die neue Version manuell unter Releases herunter.
+Gesucht wird nur auf Klick; „Beim Start automatisch suchen“ ist standardmäßig aus.
 
 **Windows meldet einen Virus (z. B. „Trojan:Win32/Bearfoos.A!ml“) – was nun?**
 Das ist ein Fehlalarm. NovaTally ist mit PyInstaller gebaut und nicht signiert; solche Programme stuft die
 lernende Erkennung des Microsoft Defender (Endung `!ml`) manchmal fälschlich als Schadsoftware ein. Seit 1.8.0
-nutzt NovaTally einen selbst kompilierten Starter, was solche Fehlalarme deutlich seltener macht. Passiert es
+nutzt NovaTally einen selbst kompilierten Starter, und der Installer legt NovaTally als Programmordner ab, statt eine
+einzelne EXE, die sich bei jedem Start in einen Temp-Ordner entpackt. Beides macht solche Fehlalarme deutlich
+seltener; am wenigsten betroffen ist deshalb die installierte Version. Passiert es
 trotzdem: Prüfsumme der Datei mit der im Release vergleichen, die Datei bei Microsoft als Fehlalarm melden
 ([Formular](https://www.microsoft.com/en-us/wdsi/filesubmission), „Incorrectly detected“) und gern ein Issue
 öffnen. Der Quellcode liegt hier offen, gebaut wird ausschließlich von GitHub Actions.
