@@ -78,7 +78,7 @@ jobs:
         shell: pwsh
         run: ./tools/tracker_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
-      - name: C#-App - eigenes Fenster lädt die Oberfläche, zweiter Start zeigt es
+      - name: C#-App - eigenes Fenster lädt die Oberfläche, zweiter Start zeigt es, Speicher wird freigegeben
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tools/window_test.ps1 -Exe dist\NovaTally\NovaTally.exe -CheckLoaded

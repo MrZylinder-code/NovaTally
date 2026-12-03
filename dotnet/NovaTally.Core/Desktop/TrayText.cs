@@ -212,3 +212,25 @@ public sealed class WindowCloseLogic
         return WindowCloseAction.Hide;
     }
 }
+
+/// <summary>Speicher sparen: Ist das Fenster eine Weile versteckt, gibt NovaTally WebView2 frei. Dessen
+/// Edge-Prozesse belegen sonst weiter einige hundert MB, obwohl niemand hinsieht. Beim nächsten Öffnen lädt das
+/// Fenster neu und zeigt wieder die zuletzt offene Seite.</summary>
+public static class WebViewRelease
+{
+    public static readonly TimeSpan DefaultDelay = TimeSpan.FromMinutes(5);
+
+    /// <summary>Umgebungsvariable für Tests (Sekunden), damit der Fenstertest nicht fünf Minuten warten muss.</summary>
+    public const string DelayVariable = "NOVATALLY_WEBVIEW_RELEASE_SECONDS";
+
+    /// <summary>Wartezeit bis zur Freigabe: Standard 5 Minuten, sonst ganze Sekunden (mindestens 1) aus
+    /// <see cref="DelayVariable"/>.</summary>
+    public static TimeSpan Delay(string? seconds) =>
+        int.TryParse(seconds, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var s) && s >= 1
+            ? TimeSpan.FromSeconds(s)
+            : DefaultDelay;
+
+    /// <summary>Seite für das nächste Öffnen: die zuletzt offene, wenn sie zu NovaTally gehört, sonst die Startseite.</summary>
+    public static string ResumeUrl(string? current, string baseUrl) =>
+        current is not null && current.StartsWith(baseUrl, StringComparison.OrdinalIgnoreCase) ? current : baseUrl;
+}

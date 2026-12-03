@@ -261,4 +261,27 @@ public sealed class TrayTests : IDisposable
         q.Quit();  // Tray → Beenden
         Assert.Equal(WindowCloseAction.Close, q.OnClosing(shuttingDown: false));
     }
+
+    [Theory]
+    [InlineData(null, 300)]
+    [InlineData("", 300)]
+    [InlineData("abc", 300)]
+    [InlineData("0", 300)]
+    [InlineData("-5", 300)]
+    [InlineData("5", 5)]
+    [InlineData("120", 120)]
+    public void WebView_wird_nach_Wartezeit_freigegeben(string? env, int seconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(seconds), WebViewRelease.Delay(env));
+    }
+
+    [Fact]
+    public void Nach_Freigabe_oeffnet_die_zuletzt_offene_Seite()
+    {
+        const string Base = "http://127.0.0.1:47815/";
+        Assert.Equal(Base + "#/game/12", WebViewRelease.ResumeUrl(Base + "#/game/12", Base));
+        Assert.Equal(Base, WebViewRelease.ResumeUrl(null, Base));
+        Assert.Equal(Base, WebViewRelease.ResumeUrl("about:blank", Base));
+        Assert.Equal(Base, WebViewRelease.ResumeUrl("https://github.com/", Base));
+    }
 }

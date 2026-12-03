@@ -40,7 +40,8 @@ schließt der Tracker die laufenden Sitzungen. Ein Neustart (Update, Wechsel zur
 `--demo` und `--port` mit und startet erst, wenn der Port frei ist.
 
 - **Fenster:** WebView2 (in Windows 10/11 enthalten), erst beim ersten Öffnen geladen. Schließen (X) versteckt es nur,
-  beim ersten Mal mit Hinweis im Tray; beim Herunterfahren/Abmelden beendet NovaTally sich sofort und sauber. Fehlt
+  beim ersten Mal mit Hinweis im Tray. Ist es 5 Minuten versteckt, gibt NovaTally WebView2 frei (spart die Edge-Prozesse
+  samt Speicher); das nächste Öffnen lädt die zuletzt offene Seite neu. Beim Herunterfahren/Abmelden beendet NovaTally sich sofort und sauber. Fehlt
   WebView2, öffnet die Oberfläche im Browser (Edge als App-Fenster, sonst Standardbrowser).
 - **Tray:** Symbol normal/pausiert, Tooltip mit laufendem Spiel (gekürzt nach UTF-16 wie Windows), Menü „NovaTally
   öffnen“, „Tracking pausieren“, „Beenden“, Pausen-Erinnerung einmal pro Sitzung.
@@ -51,7 +52,8 @@ schließt der Tracker die laufenden Sitzungen. Ein Neustart (Update, Wechsel zur
   Tray-Symbol, Autostart-Befehl, Bibliothek, WebView2), `tools/smoke_test.ps1`, `restart_test.ps1`,
   `autostart_test.ps1` (Run-Schlüssel an/aus über die API, wird aufgeräumt), `tracker_test.ps1` (Kopie von `ping.exe`
   als „Spiel“ in einem zusätzlichen Spieleordner → Sitzung über `/api/sessions`), `window_test.ps1` (eigenes Fenster
-  „NovaTally“, zweiter Start zeigt es). Der Programmordner liegt als Artefakt `NovaTally-2-app` bei jedem Lauf.
+  „NovaTally“, zweiter Start zeigt es; Speicher mit offenem Fenster und nach der Freigabe von WebView2, die der Test
+  per `NOVATALLY_WEBVIEW_RELEASE_SECONDS=5` beschleunigt). Der Programmordner liegt als Artefakt `NovaTally-2-app` bei jedem Lauf.
 
 ## Installer und Release
 

@@ -8,12 +8,14 @@ namespace NovaTally.App;
 
 /// <summary>Das eine NovaTally-Fenster mit WebView2 (wie <c>window.AppWindow</c>). Schließen (X) versteckt es nur;
 /// beim Herunterfahren schließt es sofort und beendet NovaTally – es blockiert das Herunterfahren nie. WebView2 wird
-/// erst beim ersten Zeigen geladen (spart Speicher beim Autostart ohne Fenster).</summary>
+/// erst beim ersten Zeigen geladen (spart Speicher beim Autostart ohne Fenster) und wieder freigegeben, wenn das
+/// Fenster eine Weile versteckt ist (<see cref="WebViewRelease"/>).</summary>
 internal sealed class MainWindow : Form
 {
     private const int Width0 = 1320, Height0 = 880;
 
-    private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    private WebView2 _web;
+    private readonly System.Windows.Forms.Timer _releaseTimer = new();
     private readonly WindowCloseLogic _close = new();
     private readonly string _url;
     private readonly string _userData;
@@ -23,6 +25,8 @@ internal sealed class MainWindow : Form
     private readonly Action<string> _log;
     private bool _initStarted;
     private bool _loggedLoad;
+    private Task? _init;
+    private string? _resumeUrl;
 
     public MainWindow(string url, string userData, Action onFirstHide, Action onShutdown, Action<Exception> onFailed, Action<string> log)
     {
@@ -34,7 +38,9 @@ internal sealed class MainWindow : Form
         _onFailed = onFailed;
         Text = Config.AppName;
         BackColor = ColorTranslator.FromHtml("#0f1013");  // wie die Oberfläche: nichts blitzt weiß auf
-        _web.DefaultBackgroundColor = BackColor;
+        _web = NewWebView();
+        _releaseTimer.Interval = (int)WebViewRelease.Delay(Environment.GetEnvironmentVariable(WebViewRelease.DelayVariable)).TotalMilliseconds;
+        _releaseTimer.Tick += (_, _) => ReleaseWebView();
         StartPosition = FormStartPosition.CenterScreen;
         try
         {
@@ -53,10 +59,11 @@ internal sealed class MainWindow : Form
     /// <summary>Fenster zeigen und nach vorn holen.</summary>
     public void ShowAndActivate()
     {
+        _releaseTimer.Stop();
         if (!_initStarted)
         {
             _initStarted = true;
-            _ = InitAsync();
+            _init = InitAsync();
         }
         Show();
         if (WindowState == FormWindowState.Minimized)
@@ -72,13 +79,52 @@ internal sealed class MainWindow : Form
         Close();
     }
 
+    private WebView2 NewWebView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+
+    /// <summary>WebView2 freigeben, solange das Fenster versteckt ist: Die Edge-Prozesse beenden sich, das Fenster
+    /// selbst (Größe, Position) bleibt. Das nächste Zeigen lädt die zuletzt offene Seite neu.</summary>
+    private void ReleaseWebView()
+    {
+        _releaseTimer.Stop();
+        if (Visible || IsDisposed || !_initStarted || _close.Quitting)
+            return;
+        if (_init is { IsCompleted: false })
+        {
+            _releaseTimer.Start();  // lädt noch – später erneut versuchen
+            return;
+        }
+        try
+        {
+            _resumeUrl = _web.CoreWebView2?.Source;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+        }
+        var old = _web;
+        _web = NewWebView();
+        Controls.Remove(old);
+        old.Dispose();
+        Controls.Add(_web);
+        _initStarted = false;
+        _loggedLoad = false;
+        _init = null;
+        _log("Fenster: WebView2 freigegeben (Fenster seit " + FormatDelay() + " versteckt)");
+    }
+
+    private string FormatDelay()
+    {
+        var t = TimeSpan.FromMilliseconds(_releaseTimer.Interval);
+        return t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0} min" : $"{t.TotalSeconds:0} s";
+    }
+
     private async Task InitAsync()
     {
         try
         {
+            var web = _web;
             var env = await CoreWebView2Environment.CreateAsync(null, _userData);
-            await _web.EnsureCoreWebView2Async(env);
-            var core = _web.CoreWebView2;
+            await web.EnsureCoreWebView2Async(env);
+            var core = web.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = true;
             // Links nach außen (z. B. Releases) im Browser öffnen, nie ein zweites WebView-Fenster
@@ -107,7 +153,7 @@ internal sealed class MainWindow : Form
                     _log("Fenster: Oberfläche geladen (WebView2 " + env.BrowserVersionString + ")");
                 }
             };
-            _web.Source = new Uri(_url);
+            web.Source = new Uri(WebViewRelease.ResumeUrl(_resumeUrl, _url));
         }
         catch (Exception e)  // z. B. WebView2-Laufzeit fehlt oder lässt sich nicht starten
         {
@@ -137,6 +183,7 @@ internal sealed class MainWindow : Form
             case WindowCloseAction.Hide:
                 e.Cancel = true;
                 Hide();
+                _releaseTimer.Start();
                 if (_close.FirstHide)
                     _onFirstHide();
                 break;
@@ -145,5 +192,12 @@ internal sealed class MainWindow : Form
                 break;
         }
         base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _releaseTimer.Dispose();
+        base.Dispose(disposing);
     }
 }
