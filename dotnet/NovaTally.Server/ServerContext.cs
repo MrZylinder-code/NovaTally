@@ -1,47 +1,10 @@
 using System.Text.Json.Nodes;
 using NovaTally.Core;
 using NovaTally.Core.Data;
+using NovaTally.Core.Desktop;
 using NovaTally.Core.Library;
 
 namespace NovaTally.Server;
-
-/// <summary>Was der Server vom Tracker braucht (Lauf 3: echte Umsetzung mit Prozessen).</summary>
-public interface ITrackerControl
-{
-    /// <summary>Hat der Tracker die Bibliothek schon einmal eingelesen? (Python: <c>last_scan is not None</c>)</summary>
-    bool HasScanned { get; }
-
-    /// <summary>Die zuletzt eingelesene Bibliothek.</summary>
-    IReadOnlyList<LibraryEntry> Entries { get; }
-
-    /// <summary>Sofort einmal prüfen (z. B. nach Ausschließen oder Pausieren).</summary>
-    void Tick();
-
-    /// <summary>Bibliothek beim nächsten Durchlauf neu einlesen.</summary>
-    void ForceRescan();
-
-    /// <summary>Nach dem Zusammenführen: laufende Sitzungen des alten Schlüssels zählen für den neuen.</summary>
-    void Rekey(string oldKey, string newKey);
-
-    /// <summary>Prozess einem Spiel zuordnen → (Schlüssel, Spielname) oder null.</summary>
-    (string Key, string Name)? Match(string? name, string exe);
-}
-
-/// <summary>Laufende Prozesse (Lauf 3: <c>QueryFullProcessImageName</c>).</summary>
-public interface IProcessSource
-{
-    IEnumerable<(int Pid, string? Name, string? Exe)> Snapshot();
-}
-
-/// <summary>Autostart mit Windows (Lauf 3: Run-Schlüssel).</summary>
-public interface IAutostart
-{
-    bool Supported { get; }
-
-    bool IsEnabled();
-
-    void SetEnabled(bool enabled);
-}
 
 /// <summary>Updates prüfen und installieren.</summary>
 public interface IUpdateService
@@ -57,30 +20,48 @@ public interface IUpdateService
     IReadOnlyList<string>? Install(JsonObject info);
 }
 
-/// <summary>Platzhalter, solange es keinen Autostart gibt (Linux, Demo, Lauf 2).</summary>
-public sealed class NoAutostart : IAutostart
+/// <summary>Updates über die GitHub-Releases. Installiert wird wie in 1.x über den Installer: Er wird nur mit
+/// stimmender Prüfsumme gestartet, still für die installierte Version und mit dem Autostart, wie er gerade
+/// eingestellt ist. Ohne <paramref name="launchInstaller"/> (CLI, Linux) gibt es kein automatisches Update.</summary>
+public sealed class ReleaseUpdateService(Updater.Fetch? fetch = null, Updater.Resolve? resolve = null, string? mode = null,
+                                         Action<string, string>? launchInstaller = null, RunKeyAutostart? autostart = null,
+                                         string? tempDir = null) : IUpdateService
 {
-    public static readonly NoAutostart Instance = new();
+    public const string ManualMessage = "Automatisches Aktualisieren ist bei dieser Installation nicht möglich. " +
+                                        "Bitte die neue Version unter Releases herunterladen.";
 
-    public bool Supported => false;
-
-    public bool IsEnabled() => false;
-
-    public void SetEnabled(bool enabled)
-    {
-    }
-}
-
-/// <summary>Updates über die GitHub-Releases. Installieren kommt mit der Windows-App (Lauf 3).</summary>
-public sealed class ReleaseUpdateService(Updater.Fetch? fetch = null, Updater.Resolve? resolve = null, string? mode = null) : IUpdateService
-{
     public string Mode() => mode ?? Updater.Mode();
 
     public JsonObject Check() => Updater.Check(AppInfo.Version, Mode(), fetch, resolve);
 
-    public IReadOnlyList<string>? Install(JsonObject info) =>
-        throw new UpdateError("Automatisches Aktualisieren ist bei dieser Installation nicht möglich. " +
-                              "Bitte die neue Version unter Releases herunterladen.");
+    /// <summary>Wie <c>updater.install</c> im Modus „setup“: Installer laden, prüfen, starten – null zurück, denn der
+    /// Installer beendet NovaTally und startet es danach selbst wieder.</summary>
+    public IReadOnlyList<string>? Install(JsonObject info)
+    {
+        if (Mode() != "setup" || launchInstaller is null)
+            throw new UpdateError(ManualMessage);
+        var dir = Path.Combine(tempDir ?? Path.GetTempPath(), "novatally-update-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(dir);
+        string path;
+        try
+        {
+            path = Updater.DownloadVerified(info, dir, fetch, kind: "setup");
+        }
+        catch
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+            throw;
+        }
+        bool installed = autostart?.IsInstalledCopy() ?? false;
+        launchInstaller(path, Updater.SetupArgs(installed, installed && autostart!.IsEnabled()));
+        return null;
+    }
 }
 
 /// <summary>Läuft eine Kopie statt der installierten Version?</summary>

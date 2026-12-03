@@ -26,6 +26,27 @@ public sealed class FakeRegistry : IRegistry
         return this;
     }
 
+    /// <summary>Schreiben schlägt fehl (z. B. keine Rechte).</summary>
+    public bool ReadOnly { get; set; }
+
+    public void SetString(string root, string path, string name, string value)
+    {
+        if (ReadOnly)
+            throw new UnauthorizedAccessException("nur lesbar");
+        Add(root, path, (name, value));
+    }
+
+    public bool DeleteValue(string root, string path, string name)
+    {
+        if (ReadOnly)
+            return false;
+        return _keys.TryGetValue(root + "\\" + path, out var dict) && dict.Remove(name);
+    }
+
+    /// <summary>Wert lesen (null: Schlüssel oder Wert fehlt).</summary>
+    public object? Value(string root, string path, string name) =>
+        _keys.TryGetValue(root + "\\" + path, out var dict) ? dict.GetValueOrDefault(name) : null;
+
     public IRegistryKey? Open(string root, string path, RegView view = RegView.Default)
     {
         var full = root + "\\" + path;

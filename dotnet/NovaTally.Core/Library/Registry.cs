@@ -11,11 +11,21 @@ public enum RegView
     Registry32,
 }
 
-/// <summary>Lesender Zugriff auf die Windows-Registry – unter Linux und in Tests durch Testdaten ersetzbar.</summary>
+/// <summary>Zugriff auf die Windows-Registry – unter Linux und in Tests durch Testdaten ersetzbar.
+/// Lesen braucht die Bibliothek, Schreiben nur der Autostart (Run-Schlüssel) und die Versionsangabe der Installation.</summary>
 public interface IRegistry
 {
     /// <summary>Schlüssel öffnen; <c>root</c> ist <c>HKEY_CURRENT_USER</c> oder <c>HKEY_LOCAL_MACHINE</c>. Null, wenn er fehlt.</summary>
     IRegistryKey? Open(string root, string path, RegView view = RegView.Default);
+
+    /// <summary>Textwert (REG_SZ) setzen; der Schlüssel wird bei Bedarf angelegt. Wirft <see cref="IOException"/>
+    /// bzw. <see cref="UnauthorizedAccessException"/>, wenn das nicht geht.</summary>
+    void SetString(string root, string path, string name, string value) =>
+        throw new NotSupportedException("Diese Registry ist nur lesbar.");
+
+    /// <summary>Wert löschen. True, wenn es ihn gab.</summary>
+    bool DeleteValue(string root, string path, string name) =>
+        throw new NotSupportedException("Diese Registry ist nur lesbar.");
 }
 
 public interface IRegistryKey : IDisposable
@@ -31,14 +41,47 @@ public interface IRegistryKey : IDisposable
 [SupportedOSPlatform("windows")]
 public sealed class WindowsRegistry : IRegistry
 {
+    private static RegistryHive Hive(string root) => root switch
+    {
+        "HKEY_CURRENT_USER" => RegistryHive.CurrentUser,
+        "HKEY_LOCAL_MACHINE" => RegistryHive.LocalMachine,
+        _ => throw new ArgumentException("Unbekannter Registry-Zweig: " + root),
+    };
+
+    public void SetString(string root, string path, string name, string value)
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(Hive(root), RegistryView.Default);
+            using var key = baseKey.CreateSubKey(path, writable: true);
+            key.SetValue(name, value, RegistryValueKind.String);
+        }
+        catch (System.Security.SecurityException e)
+        {
+            throw new UnauthorizedAccessException(e.Message, e);
+        }
+    }
+
+    public bool DeleteValue(string root, string path, string name)
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(Hive(root), RegistryView.Default);
+            using var key = baseKey.OpenSubKey(path, writable: true);
+            if (key is null || key.GetValue(name) is null && !key.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase))
+                return false;
+            key.DeleteValue(name, throwOnMissingValue: false);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
     public IRegistryKey? Open(string root, string path, RegView view = RegView.Default)
     {
-        var hive = root switch
-        {
-            "HKEY_CURRENT_USER" => RegistryHive.CurrentUser,
-            "HKEY_LOCAL_MACHINE" => RegistryHive.LocalMachine,
-            _ => throw new ArgumentException("Unbekannter Registry-Zweig: " + root),
-        };
+        var hive = Hive(root);
         var rv = view switch
         {
             RegView.Registry64 => RegistryView.Registry64,

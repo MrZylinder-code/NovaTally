@@ -6,6 +6,7 @@
 //   NovaTally.Cli edit    <db> --now <unix>   typische Änderungen wie in der Oberfläche (zusammenführen, nachtragen …)
 //   NovaTally.Cli migrate <db>                nur öffnen (ergänzt ältere Schema-Stände) und schließen
 //   NovaTally.Cli library <json>              Bibliotheks-Parser auf Beispieldateien anwenden (für parity.py)
+//   NovaTally.Cli tracker <json>              Prozess-Schnappschüsse am Tracker abspielen (für parity.py)
 //   NovaTally.Cli serve [--demo] [--headless] [--port N]
 //                                             Server und Oberfläche wie `NovaTally.pyw` (ohne Tray/Fenster/Tracker)
 //
@@ -18,6 +19,8 @@ using NovaTally.Core.Data;
 
 if (args.Length >= 1 && args[0] == "serve")
     return NovaTally.Cli.ServeCommand.Run(args[1..]);
+if (args.Length >= 2 && args[0] == "tracker")
+    return NovaTally.Cli.TrackerCommand.Run(args[1]);
 if (args.Length >= 2 && args[0] == "library")
     return NovaTally.Cli.LibraryCommand.Run(args[1]);
 if (args.Length < 2)

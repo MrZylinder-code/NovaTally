@@ -1,0 +1,149 @@
+using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using NovaTally.Core;
+using NovaTally.Core.Desktop;
+
+namespace NovaTally.App;
+
+/// <summary>Das eine NovaTally-Fenster mit WebView2 (wie <c>window.AppWindow</c>). Schließen (X) versteckt es nur;
+/// beim Herunterfahren schließt es sofort und beendet NovaTally – es blockiert das Herunterfahren nie. WebView2 wird
+/// erst beim ersten Zeigen geladen (spart Speicher beim Autostart ohne Fenster).</summary>
+internal sealed class MainWindow : Form
+{
+    private const int Width0 = 1320, Height0 = 880;
+
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    private readonly WindowCloseLogic _close = new();
+    private readonly string _url;
+    private readonly string _userData;
+    private readonly Action _onFirstHide;
+    private readonly Action _onShutdown;
+    private readonly Action<Exception> _onFailed;
+    private readonly Action<string> _log;
+    private bool _initStarted;
+    private bool _loggedLoad;
+
+    public MainWindow(string url, string userData, Action onFirstHide, Action onShutdown, Action<Exception> onFailed, Action<string> log)
+    {
+        _log = log;
+        _url = url;
+        _userData = userData;
+        _onFirstHide = onFirstHide;
+        _onShutdown = onShutdown;
+        _onFailed = onFailed;
+        Text = Config.AppName;
+        BackColor = ColorTranslator.FromHtml("#0f1013");  // wie die Oberfläche: nichts blitzt weiß auf
+        _web.DefaultBackgroundColor = BackColor;
+        StartPosition = FormStartPosition.CenterScreen;
+        try
+        {
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        }
+        catch (Exception e) when (e is ArgumentException or IOException)
+        {
+        }
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, Width0, Height0);
+        var size = LogicalToDeviceUnits(new Size(Width0, Height0));
+        Size = new Size(Math.Min(size.Width, area.Width), Math.Min(size.Height, area.Height));
+        MinimumSize = LogicalToDeviceUnits(new Size(960, 640));
+        Controls.Add(_web);
+    }
+
+    /// <summary>Fenster zeigen und nach vorn holen.</summary>
+    public void ShowAndActivate()
+    {
+        if (!_initStarted)
+        {
+            _initStarted = true;
+            _ = InitAsync();
+        }
+        Show();
+        if (WindowState == FormWindowState.Minimized)
+            WindowState = FormWindowState.Normal;
+        Activate();
+        BringToFront();
+    }
+
+    /// <summary>Wirklich schließen (Tray → Beenden, Neustart nach Update).</summary>
+    public void Quit()
+    {
+        _close.Quit();
+        Close();
+    }
+
+    private async Task InitAsync()
+    {
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, _userData);
+            await _web.EnsureCoreWebView2Async(env);
+            var core = _web.CoreWebView2;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = true;
+            // Links nach außen (z. B. Releases) im Browser öffnen, nie ein zweites WebView-Fenster
+            core.NewWindowRequested += (_, e) =>
+            {
+                e.Handled = true;
+                OpenExternal(e.Uri);
+            };
+            core.NavigationStarting += (_, e) =>
+            {
+                if (!e.Uri.StartsWith(_url, StringComparison.OrdinalIgnoreCase) && !e.Uri.StartsWith("blob:", StringComparison.Ordinal)
+                    && !e.Uri.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    e.Cancel = true;
+                    OpenExternal(e.Uri);
+                }
+            };
+            core.DocumentTitleChanged += (_, _) => Text = Config.AppName;  // Fenstertitel bleibt „NovaTally“
+            core.NavigationCompleted += (_, e) =>
+            {
+                if (!e.IsSuccess)
+                    _log($"Fenster: Oberfläche nicht geladen ({e.WebErrorStatus})");
+                else if (!_loggedLoad)
+                {
+                    _loggedLoad = true;
+                    _log("Fenster: Oberfläche geladen (WebView2 " + env.BrowserVersionString + ")");
+                }
+            };
+            _web.Source = new Uri(_url);
+        }
+        catch (Exception e)  // z. B. WebView2-Laufzeit fehlt oder lässt sich nicht starten
+        {
+            _onFailed(e);
+        }
+    }
+
+    private static void OpenExternal(string uri)
+    {
+        if (!uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+        }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        bool shuttingDown = e.CloseReason is CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing
+                            || WindowsPlatform.ShuttingDown();
+        switch (_close.OnClosing(shuttingDown))
+        {
+            case WindowCloseAction.Hide:
+                e.Cancel = true;
+                Hide();
+                if (_close.FirstHide)
+                    _onFirstHide();
+                break;
+            case WindowCloseAction.CloseForShutdown:
+                _onShutdown();  // NIE abbrechen – sonst „NovaTally verhindert das Herunterfahren“
+                break;
+        }
+        base.OnFormClosing(e);
+    }
+}

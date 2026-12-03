@@ -13,9 +13,9 @@ namespace NovaTally.Tests;
 /// und <c>ModusTest</c>). EXE-Tausch und Git-Weg gibt es in NovaTally 2.0 nicht – dort aktualisiert immer der Installer.</summary>
 public sealed class UpdaterTests : IDisposable
 {
-    private static readonly byte[] Exe = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("MZ-neue-version", 100)));
-    private static readonly byte[] Setup = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("Inno-Setup", 100)));
-    private const string Prefix = Updater.DownloadPrefix + "v9.9.9/";
+    internal static readonly byte[] Exe = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("MZ-neue-version", 100)));
+    internal static readonly byte[] Setup = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("Inno-Setup", 100)));
+    internal const string Prefix = Updater.DownloadPrefix + "v9.9.9/";
 
     private readonly string _tmp = Directory.CreateTempSubdirectory("novatally-upd-").FullName;
 
@@ -24,7 +24,7 @@ public sealed class UpdaterTests : IDisposable
     private static string Hex(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 
     /// <summary>Eingespielte Antworten wie <c>fake_release</c> in den Python-Tests.</summary>
-    private static Updater.Fetch FakeRelease(string tag = "v9.9.9", string exeUrl = Prefix + "NovaTally.exe", string? sha = null,
+    internal static Updater.Fetch FakeRelease(string tag = "v9.9.9", string exeUrl = Prefix + "NovaTally.exe", string? sha = null,
                                              string? body = null, List<string>? log = null)
     {
         sha ??= Hex(Exe) + "  NovaTally.exe\n";

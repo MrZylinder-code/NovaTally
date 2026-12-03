@@ -1,8 +1,9 @@
 # Startet die gebaute EXE MIT Fenster (Demo-Modus) und prueft:
 #  - NovaTally hat ein eigenes Fenster mit dem Titel "NovaTally" (kein Edge-Fenster)
 #  - ein zweiter Start oeffnet kein weiteres Fenster, sondern zeigt das vorhandene
-# Aufruf:  pwsh tools/window_test.ps1 [-Exe dist\NovaTally.exe]
-param([string]$Exe = "dist\NovaTally.exe")
+#  - mit -CheckLoaded (C#-App): das Fenster hat die Oberflaeche wirklich geladen (Zeile im Log)
+# Aufruf:  pwsh tools/window_test.ps1 [-Exe dist\NovaTally.exe] [-CheckLoaded]
+param([string]$Exe = "dist\NovaTally.exe", [switch]$CheckLoaded)
 $ErrorActionPreference = "Stop"
 
 $env:NOVATALLY_DATA = Join-Path ([System.IO.Path]::GetTempPath()) ("novatally-fenster-" + [guid]::NewGuid())
@@ -21,6 +22,16 @@ try {
   }
   if ($title -ne "NovaTally") { throw "Kein eigenes Fenster gefunden (Fenstertitel: '$title')" }
   Write-Host "OK: eigenes Fenster '$title' gehoert zu NovaTally.exe (PID $winPid)"
+  if ($CheckLoaded) {
+    $logFile = Join-Path $env:NOVATALLY_DATA "demo\novatally.log"
+    $loaded = $null
+    for ($i = 0; $i -lt 30 -and -not $loaded; $i++) {
+      if (Test-Path $logFile) { $loaded = Select-String -Path $logFile -Pattern "Oberfl.che geladen|Oberfl.che nicht geladen" | Select-Object -First 1 }
+      if (-not $loaded) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $loaded -or $loaded.Line -match "nicht geladen") { throw "Fenster hat die Oberflaeche nicht geladen: $($loaded.Line)" }
+    Write-Host "OK: $($loaded.Line -replace '^.*novatally: ', '')"
+  }
 
   $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers $headers -Body "{}" -ContentType "application/json"
   if (-not $r.ok) { throw "Fenster zeigen per API fehlgeschlagen" }

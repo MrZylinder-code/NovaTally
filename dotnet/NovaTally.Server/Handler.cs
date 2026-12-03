@@ -241,36 +241,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     // ---------------------------------------------------------------- Hilfen
     /// <summary><c>bool(db.get_setting(key, default))</c>.</summary>
-    private bool SettingTrue(string key, bool fallback) => Truthy(Db.GetSettingJson(key, JsonValue.Create(fallback)));
-
-    private static bool Truthy(JsonNode? n) => n switch
-    {
-        null => false,
-        JsonArray a => a.Count > 0,
-        JsonObject o => o.Count > 0,
-        JsonValue v => v.GetValueKind() switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False or JsonValueKind.Null => false,
-            JsonValueKind.String => v.GetValue<string>().Length > 0,
-            JsonValueKind.Number => v.TryGetValue<double>(out var d) ? d != 0
-                : v.TryGetValue<JsonElement>(out var e) && e.GetDouble() != 0,
-            _ => true,
-        },
-        _ => true,
-    };
-
-    /// <summary><c>tray.break_hours</c>: gespeicherte Einstellung → gültige Schwelle (Ganzzahl 0–4, sonst 0).</summary>
-    private static int BreakHours(JsonNode? value)
-    {
-        if (value is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<JsonElement>(out var e))
-        {
-            var raw = e.GetRawText();
-            if (raw.IndexOfAny(['.', 'e', 'E']) < 0 && e.TryGetInt64(out var n) && Config.BreakChoices.Contains((int)Math.Clamp(n, -1, 99)))
-                return (int)n;
-        }
-        return 0;
-    }
+    private bool SettingTrue(string key, bool fallback) => Py.JsonTruthy(Db.GetSettingJson(key, JsonValue.Create(fallback)));
 
     private string Fmt(double t, string format) => ctx.Tz.FromUnix(t).ToString(format, CultureInfo.InvariantCulture);
 
@@ -300,7 +271,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
                 ["last"] = last,
                 ["theme"] = Db.GetSettingJson("theme", "dark"),
                 ["copy"] = ctx.CopyInfo is { } c ? new JsonObject { ["running"] = c.Running, ["installed"] = c.Installed } : null,
-                ["update"] = info is not null && Truthy(info["newer"])
+                ["update"] = info is not null && Py.JsonTruthy(info["newer"])
                     ? new JsonObject { ["latest"] = info["latest"]?.DeepClone() } : null,
             });
         }
@@ -412,7 +383,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         {
             ["paused"] = SettingTrue("paused", false),
             ["theme"] = Db.GetSettingJson("theme", "dark"),
-            ["extra_folders"] = Truthy(extra) ? extra : new JsonArray(),
+            ["extra_folders"] = Py.JsonTruthy(extra) ? extra : new JsonArray(),
             ["autostart"] = ctx.Autostart.IsEnabled(),
             ["autostart_supported"] = ctx.Autostart.Supported && !ctx.Demo,
             ["data_dir"] = ctx.DataDir,
@@ -426,7 +397,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             ["steam_import"] = PriorJson(Db.PriorInfo("steam"), !ctx.Demo),
             ["tray_show_game"] = SettingTrue("tray_show_game", true),
             ["weekly_review"] = SettingTrue("weekly_review", true),
-            ["break_reminder_hours"] = BreakHours(Db.GetSettingJson("break_reminder_hours", 0)),
+            ["break_reminder_hours"] = Core.Desktop.TrayText.BreakHours(Db.GetSettingJson("break_reminder_hours", 0)),
             ["backup"] = BackupInfoJson(),
             ["update_mode"] = ctx.Updates.Mode(),
             ["releases_url"] = Updater.ReleasesUrl,
@@ -742,7 +713,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         if (ctx.Demo)
             throw new ApiError(400, "Im Demo-Modus wird nicht aktualisiert.");
         var info = ctx.UpdateInfo;
-        if (info is null || !Truthy(info["newer"]) || !Truthy(info["installable"]))
+        if (info is null || !Py.JsonTruthy(info["newer"]) || !Py.JsonTruthy(info["installable"]))
             throw new ApiError(400, "Kein installierbares Update gefunden – bitte zuerst nach Updates suchen.");
         IReadOnlyList<string>? cmd;
         try
