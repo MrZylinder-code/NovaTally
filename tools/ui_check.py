@@ -51,10 +51,11 @@ PAGES = [
     ("uebersicht", "#/uebersicht", ".kpis"),
     ("wochenrueckblick", "#/uebersicht", "#weekly"),
     ("jahreshinweis", "#/uebersicht", "#yearly-teaser"),
+    ("ziele", "#/uebersicht", "#goals-card .goal-row"),
     ("spieleliste", "#/spiele", ".tile"),
-    ("spielseite", "#/spiele/{game}", "#status-card"),
+    ("spielseite", "#/spiele/{game}", "#goals-game"),
     ("sitzungen", "#/verlauf", ".sess-row"),
-    ("einstellungen", "#/einstellungen", "#set-yearly"),
+    ("einstellungen", "#/einstellungen", "#set-limit-notify"),
 ]
 
 # Erst nach dem Schließen der Hinweise: Der Jahresrückblick merkt sich beim Ansehen das Jahr
@@ -248,7 +249,7 @@ def main():
         for domain in ("Runtime", "Page", "Log"):
             cdp.call(f"{domain}.enable")
         base = f"http://127.0.0.1:{port}/"
-        clips = {"wochenrueckblick": "#weekly", "jahreshinweis": "#yearly-teaser"}
+        clips = {"wochenrueckblick": "#weekly", "jahreshinweis": "#yearly-teaser", "ziele": "#goals-card"}
 
         def visit(name, hash_, ready):
             before = len(cdp.problems)
@@ -280,6 +281,24 @@ def main():
             print(f"{'OK ' if gone else 'ROT'} wochenrueckblick schließen")
             if not gone:
                 cdp.problems.append("Wochenrückblick lässt sich nicht schließen")
+        # Wochenlimit auf der Spielseite setzen („1,5“ Stunden) und wieder entfernen
+        visit("spielziele", "#/spiele/{game}", "#goal-save")
+        cdp.eval("(() => { document.querySelector('#goal-limit').value = '1,5';"
+                 " document.querySelector('#goal-save').click(); })()")
+        cdp.pump(1.0)
+        saved = api(port, f"game/{game}").get("weekly_limit")
+        cdp.wait_for("#goals-game .goal-row")
+        good = saved == 5400 and cdp.eval("!!document.querySelector('#goals-game .goal-row')")
+        print(f"{'OK ' if good else 'ROT'} wochenlimit setzen ({saved})")
+        if not good:
+            cdp.problems.append(f"Wochenlimit auf der Spielseite: gespeichert {saved}, erwartet 5400")
+        elif out:
+            cdp.screenshot(out / "spielziele.png", "#goals-game")
+        cdp.eval("(() => { document.querySelector('#goal-limit').value = '';"
+                 " document.querySelector('#goal-save').click(); })()")
+        cdp.pump(1.0)
+        if api(port, f"game/{game}").get("weekly_limit") is not None:
+            cdp.problems.append("Wochenlimit lässt sich nicht entfernen")
         # Statusfilter in der Spieleliste: „Durchgespielt“ zeigt genau die Spiele mit diesem Status
         visit("statusfilter", "#/spiele", "#status-filter")
         cdp.eval("(() => { const s = document.querySelector('#status-filter'); s.value = 'finished';"
@@ -330,7 +349,7 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES) + len(LATER_PAGES) + 1} Ansichten, {len(failed)} Fehler")
+    print(f"\n{len(PAGES) + len(LATER_PAGES) + 2} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 

@@ -511,8 +511,9 @@ const RANGES = [['7', '7 T'], ['30', '30 T'], ['90', '90 T'], ['365', '1 J'], ['
 async function renderOverview() {
   const key = location.hash;
   const month = new Date(nowSec() * 1000).getMonth();  // Jahresrückblick nur im Dezember/Januar abfragen – ob er fällig ist, sagt der Server
-  const [o, weekly, yearly] = await Promise.all([api('overview?range=' + state.range), api('weekly').catch(() => null),
-    month === 11 || month === 0 ? api('yearly').catch(() => null) : null, state.status ? null : refreshStatus()]);
+  const [o, weekly, yearly, goals] = await Promise.all([api('overview?range=' + state.range), api('weekly').catch(() => null),
+    month === 11 || month === 0 ? api('yearly').catch(() => null) : null, api('goals').catch(() => null),
+    state.status ? null : refreshStatus()]);
   if (!isCurrent(key)) return;
   const s = state.status || {};
   const today = new Date();
@@ -532,6 +533,7 @@ async function renderOverview() {
         <div class="card kpi"><div class="label">Gesamt</div><div class="value">${kpiHtml(o.kpis.total)}</div></div>
       </div>
     </div>
+    ${goals && goals.active ? goalsCardHtml(goals) : ''}
     <div class="facts">
       <div class="card fact"><div class="label">Aktuelle Serie</div><div class="value">${o.streak.current} ${o.streak.current === 1 ? 'Tag' : 'Tage'}</div><div class="hint">am Stück gespielt</div></div>
       <div class="card fact"><div class="label">Längste Serie</div><div class="value">${o.streak.longest} ${o.streak.longest === 1 ? 'Tag' : 'Tage'}</div><div class="hint">Rekord</div></div>
@@ -562,6 +564,7 @@ async function renderOverview() {
   renderNowCard($('#now-card'));
   if (weekly && weekly.due) wireWeekly(weekly);
   if (yearly && yearly.due) wireYearlyTeaser(yearly);
+  wireCovers($('#goals-card') || main);
   // Top-Spiele
   const top = $('#top-list');
   const maxTop = Math.max(1, ...o.top.map(g => g.seconds));
@@ -636,6 +639,37 @@ function wireWeekly(w) {
     await act(() => api('weekly/seen', { week: w.week }));
   });
 }
+
+/* ================================================================ Ziele und Limits */
+/* Woche Mo–So. Limit: grün unter 80 %, gelb ab 80 %, rot darüber. Ziel: Haken, sobald erreicht. */
+const CHECK = '<svg viewBox="0 0 24 24" class="goal-check" aria-label="Ziel erreicht"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+function goalBar(seconds, target, cls, done) {
+  const pct = Math.min(100, seconds / Math.max(1, target) * 100);
+  return `<div class="goal-bar ${cls}"><i style="width:${pct.toFixed(1)}%"></i></div>
+    <div class="goal-val">${esc(fmtDur(seconds))} <span class="muted">von ${esc(fmtDur(target))}</span>${done ? ' ' + CHECK : ''}</div>`;
+}
+function limitHtml(seconds, limit, level) { return goalBar(seconds, limit, 'lvl-' + level, false); }
+function targetHtml(seconds, goal, done) { return goalBar(seconds, goal, done ? 'goal done' : 'goal', done); }
+function goalsCardHtml(w) {
+  const rows = [];
+  if (w.total.limit) rows.push(`<div class="goal-row"><div class="goal-name"><b>Alle Spiele</b><span class="goal-kind">Limit</span></div>${limitHtml(w.total.seconds, w.total.limit, w.total.level)}</div>`);
+  for (const g of w.games) {
+    const name = `<a href="#/spiele/${g.id}" class="goal-game">${coverHtml(g, 'mini')}<span>${esc(g.name)}</span></a>`;
+    if (g.limit) rows.push(`<div class="goal-row"><div class="goal-name">${name}<span class="goal-kind">Limit</span></div>${limitHtml(g.seconds, g.limit, g.level)}</div>`);
+    if (g.goal) rows.push(`<div class="goal-row"><div class="goal-name">${name}<span class="goal-kind">Ziel</span></div>${targetHtml(g.seconds, g.goal, g.goal_done)}</div>`);
+  }
+  return `<div class="card" id="goals-card"><div class="card-head"><h2>Ziele und Limits</h2>
+    <div class="meta">diese Woche, ${esc(fmtDay(parseDay(w.week)))} – ${esc(fmtDay(parseDay(w.end)))} · <a href="#/einstellungen" class="link">ändern</a></div></div>
+    <div class="goal-list">${rows.join('')}</div></div>`;
+}
+/** „2,5“ oder „2.5“ Stunden → Sekunden (auf Minuten gerundet); leer → 0 (aus); ungültig → NaN. */
+function parseHours(v) {
+  const t = String(v || '').trim().replace(',', '.');
+  if (!t) return 0;
+  if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
+  return Math.round(parseFloat(t) * 60) * 60;
+}
+function hoursValue(sec) { return sec ? String(Math.round(sec / 360) / 10).replace('.', ',') : ''; }
 
 /* ================================================================ Jahresrückblick */
 /* Im Dezember (und im Januar fürs Vorjahr) einmal als Hinweis oben in der Übersicht; jederzeit unter #/jahr. */
@@ -922,6 +956,7 @@ async function renderGame(id) {
       <div class="card fact"><div class="label">Zuletzt</div><div class="value">${g.last ? esc(fmtDateShort(g.last)) : '–'}</div></div>
     </div>
     ${statusCardHtml(g)}
+    ${gameGoalsHtml(g)}
     ${priorCardHtml(g)}
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
@@ -972,6 +1007,32 @@ async function renderGame(id) {
   wireEdits(main);
   wireCountCard(g);
   wireStatusCard(g);
+  wireGameGoals(g);
+}
+
+function gameGoalsHtml(g) {
+  const prog = [];
+  if (g.weekly_limit) prog.push(`<div class="goal-row"><div class="goal-name"><span class="goal-kind">Limit</span></div>${limitHtml(g.week_seconds, g.weekly_limit, g.week_seconds > g.weekly_limit ? 'over' : g.week_seconds >= g.weekly_limit * 0.8 ? 'warn' : 'ok')}</div>`);
+  if (g.weekly_goal) prog.push(`<div class="goal-row"><div class="goal-name"><span class="goal-kind">Ziel</span></div>${targetHtml(g.week_seconds, g.weekly_goal, g.week_seconds >= g.weekly_goal)}</div>`);
+  return `<div class="card" id="goals-game"><div class="card-head"><h2>Ziel und Limit pro Woche</h2><div class="meta">Montag bis Sonntag · diese Woche ${esc(fmtDur(g.week_seconds))}</div></div>
+    <p class="help">Ein <b>Limit</b> begrenzt die Spielzeit pro Woche (auf Wunsch mit Hinweis im Tray), ein <b>Ziel</b> ist Zeit, die du dir vornimmst – z. B. für ein Spiel aus dem Backlog. Leer lassen = aus.</p>
+    <div class="goal-inputs">
+      <label>Wochenlimit<span class="hours-in"><input class="input" id="goal-limit" inputmode="decimal" placeholder="aus" value="${hoursValue(g.weekly_limit)}"> Std</span></label>
+      <label>Wochenziel<span class="hours-in"><input class="input" id="goal-goal" inputmode="decimal" placeholder="aus" value="${hoursValue(g.weekly_goal)}"> Std</span></label>
+      <button class="btn" id="goal-save">Speichern</button>
+    </div>
+    ${prog.length ? `<div class="goal-list" style="margin-top:14px">${prog.join('')}</div>` : ''}
+  </div>`;
+}
+function wireGameGoals(g) {
+  const btn = $('#goal-save');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const limit = parseHours($('#goal-limit').value), goal = parseHours($('#goal-goal').value);
+    if (!isFinite(limit) || !isFinite(goal)) { toast('Bitte Stunden als Zahl angeben, z. B. 2,5', true); return; }
+    const r = await act(() => api(`game/${g.id}/goals`, { weekly_limit: limit, weekly_goal: goal }), 'Gespeichert');
+    if (r) route();
+  });
 }
 
 /* Status: Spiele ich gerade, Backlog, Pausiert, Durchgespielt (mit Datum), Abgebrochen – oder keiner */
@@ -1176,6 +1237,13 @@ async function renderSettings() {
           <div class="set-row"><div><div class="t">Design</div><div class="d">Dunkel, hell oder wie Windows.</div></div>
             <div class="seg" id="set-theme">${[['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
         </div>
+        <div class="card" id="limits-card"><div class="card-head"><h2>Ziele und Limits</h2></div>
+          <div class="set-row"><div><div class="t">Wochenlimit für alle Spiele</div><div class="d">Spielzeit pro Woche (Montag bis Sonntag). Die Übersicht zeigt den Stand: grün, ab 80 % gelb, darüber rot. Leer = aus.</div></div>
+            <div class="row-btns"><span class="hours-in"><input class="input" id="set-limit-total" inputmode="decimal" placeholder="aus" value="${hoursValue(st.weekly_limit_total)}"> Std</span><button class="btn" id="set-limit-save">Speichern</button></div></div>
+          <div class="set-row"><div><div class="t">Hinweis im Tray</div><div class="d">Einmal pro Woche bei 80 % und einmal beim Überschreiten eines Limits eine Windows-Benachrichtigung.</div></div>
+            <label class="switch"><input type="checkbox" id="set-limit-notify" ${st.limit_notify ? 'checked' : ''}><span></span></label></div>
+          <p class="help" style="margin:10px 0 0">Limits und Ziele für einzelne Spiele stellst du auf der Spielseite ein.</p>
+        </div>
         <div class="card"><div class="card-head"><h2>Spiel manuell hinzufügen</h2></div>
           <p class="help">Ein Spiel wird nicht erkannt? Starte es, lade die Liste der laufenden Programme und füge es hinzu.</p>
           <button class="btn" id="load-procs">Laufende Programme anzeigen</button>
@@ -1228,6 +1296,13 @@ async function renderSettings() {
   $('#update-check').addEventListener('click', () => checkForUpdate());
   $('#set-paused').addEventListener('change', e => post({ paused: e.target.checked }, e.target.checked ? 'Tracking pausiert' : 'Tracking läuft wieder'));
   $('#set-weekly').addEventListener('change', e => post({ weekly_review: e.target.checked }, e.target.checked ? 'Wochenrückblick eingeschaltet' : 'Wochenrückblick ausgeschaltet'));
+  $('#set-limit-notify').addEventListener('change', e => post({ limit_notify: e.target.checked }, e.target.checked ? 'Hinweis bei Limits eingeschaltet' : 'Kein Hinweis bei Limits'));
+  $('#set-limit-save').addEventListener('click', async () => {
+    const sec = parseHours($('#set-limit-total').value);
+    if (!isFinite(sec)) { toast('Bitte Stunden als Zahl angeben, z. B. 15', true); return; }
+    const r = await post({ weekly_limit_total: sec }, sec ? `Wochenlimit: ${fmtDur(sec)}` : 'Wochenlimit aus');
+    if (r) $('#set-limit-total').value = hoursValue(r.weekly_limit_total);
+  });
   $('#set-status-auto').addEventListener('change', e => post({ status_auto: e.target.checked }, e.target.checked ? 'Status passt sich beim Spielen an' : 'Status bleibt, wie du ihn setzt'));
   $('#set-yearly').addEventListener('change', e => post({ yearly_review: e.target.checked }, e.target.checked ? 'Jahresrückblick eingeschaltet' : 'Jahresrückblick ausgeschaltet'));
   $('#set-tray-game').addEventListener('change', e => post({ tray_show_game: e.target.checked }, e.target.checked ? 'Tray-Symbol zeigt das laufende Spiel' : 'Tray-Symbol zeigt kein Spiel'));
