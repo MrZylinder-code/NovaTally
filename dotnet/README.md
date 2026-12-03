@@ -8,11 +8,32 @@ liegt der C#-Teil neben dem Python-Code; Änderungen nur hier erhöhen die Versi
 
 | Projekt | Inhalt |
 |---|---|
-| `NovaTally.Core` | plattformneutral, unter Linux testbar: `Config` (Datenordner, `NOVATALLY_DATA`, Übernahme von „Spielzeit“), `Data/Database` (Schema, Migrationen, alle Funktionen von `db.py`), `Stats` (`stats.py`), `Backup` (`backup.py`), `Demo` (`demo.py`), `LocalTime` (lokale Zeit wie Pythons `datetime`), `PyPath` (`norm_path`) |
-| `NovaTally.Tests` | xUnit, läuft unter Linux und Windows. `Fixtures/schema-*.db`: Datenbanken der Schema-Stände v1.0/v1.4/v1.6/v1.7, erzeugt mit `Fixtures/make_fixtures.py` aus dem `db.py` der jeweiligen Version |
-| `NovaTally.Cli` | Hilfswerkzeug für den Paritätsvergleich (`dump`, `demo`, `edit`, `migrate`) |
+| `NovaTally.Core` | plattformneutral, unter Linux testbar: `Config` (Datenordner, `NOVATALLY_DATA`, Übernahme von „Spielzeit“), `Data/Database` (Schema, Migrationen, alle Funktionen von `db.py`), `Stats` (`stats.py`), `Backup` (`backup.py`), `Demo` (`demo.py`), `LocalTime` (lokale Zeit wie Pythons `datetime`), `PyPath` (`norm_path`), `Library/GameLibrary` (`library.py`: Steam, Steam-Spielzeit, Epic, GOG, Ubisoft, GGG, installierte Programme, Spieleordner; Registry und Laufwerke austauschbar), `Art`/`IconFetcher` (`art.py`: Cover, Symbole, eigenes PNG), `ExeIcon` (Programmsymbol, nur Windows), `Updater` (`updater.py`: Release prüfen, Prüfsumme, Ausweichweg), `Py`/`PyJson`/`PyOsPath` (Python-Verhalten: `int()`, `str()`, `round()`, `json.dumps`, `os.path`) |
+| `NovaTally.Server` | der lokale Server (`server.py`): Kestrel nur auf 127.0.0.1, dieselben Routen, Statuscodes, Header und Fehlertexte; die Web-Oberfläche wird aus `novatally/web/` eingebettet (verlinkt, nicht kopiert). `ServerContext` mit Schnittstellen für Tracker, Prozesse, Autostart und Updates, die Lauf 3 (Windows-App) füllt; `Instance` (Einzelinstanz, Fenster zeigen, beenden) |
+| `NovaTally.Tests` | xUnit, läuft unter Linux und Windows. `Fixtures/schema-*.db`: Datenbanken der Schema-Stände v1.0/v1.4/v1.6/v1.7, erzeugt mit `Fixtures/make_fixtures.py` aus dem `db.py` der jeweiligen Version. `ServerFixture` startet einen echten Server auf einem freien Port |
+| `NovaTally.Cli` | `serve` (Server wie `NovaTally.pyw --headless`, auch `--demo`) und Hilfswerkzeug für den Paritätsvergleich (`dump`, `demo`, `edit`, `migrate`, `library`) |
 
-Später kommen `NovaTally.Server` (Kestrel, gleiche API) und `NovaTally.App` (WinForms, Tray, WebView2) dazu.
+Später kommt `NovaTally.App` (WinForms, Tray, WebView2, Tracker) dazu.
+
+## Server starten
+
+```bash
+~/.dotnet/dotnet run --project dotnet/NovaTally.Cli -- serve --demo --headless   # Demo-Daten auf http://127.0.0.1:47815
+~/.dotnet/dotnet run --project dotnet/NovaTally.Cli -- serve --headless          # echte Daten (Datenordner wie 1.x)
+~/.dotnet/dotnet run --project dotnet/NovaTally.Cli -- serve --quit              # laufende Instanz beenden
+```
+
+`serve` läuft immer ohne Fenster und Tray (`--headless` wird wie bei 1.x angenommen); die Oberfläche öffnet man im
+Browser. Läuft schon eine Instanz, beendet sich ein zweiter Start sofort, ohne die Datenbank anzufassen. Ein Tracker
+fehlt noch (Lauf 3) – die Oberfläche weist darauf hin. Versteckte Optionen nur für den Vergleich: `--now <unix>`
+(feste Uhrzeit), `--release-api <url>`, `--steam <ordner>`.
+
+Bewusste Abweichungen vom Python-Server (in der Praxis ohne Folgen):
+- `#` im Anfrageziel und ein ungültiger `Content-Length` werden von Kestrel schon auf Protokollebene mit 400
+  abgewiesen (Python: 200 bzw. 500). Browser senden keine Fragmente.
+- JSON mit `NaN`/`Infinity` oder einzelnen Surrogaten gilt als ungültig (Python nimmt es an).
+- Eigene PNGs (Programmsymbole) sind anders komprimiert; Pixel und Größe sind gleich.
+- Registry-Werte, die kein Text sind, werden übersprungen (Python würde mit dem Wert weiterrechnen oder abbrechen).
 
 Wichtige Festlegungen:
 - **Gleiche Datenbank:** Tabellen, Spalten, Typen und Werte wie `novatally/db.py` (Zeitstempel ganze Unix-Sekunden,
@@ -55,3 +76,29 @@ Europe/Berlin vergleicht das Skript das JSON von Python und C# für `overview` (
 
 Zahlen werden numerisch verglichen (Ganzzahl und Gleitkomma gleichwertig, Toleranz 1e-6). Da alle Werte Summen ganzer
 Sekunden sind, ist der Vergleich praktisch exakt. Die CI führt `parity.py` unter Linux aus.
+
+Dazu kommen drei Szenen mit beiden Servern bzw. den Bibliotheks-Parsern:
+
+- **http-get** (je Zeitpunkt): Python-Server (`tools/parity_server.py`, mit fester Uhrzeit) und C#-Server
+  (`NovaTally.Cli serve --now …`) auf Kopien derselben Demo-DB; jede GET- und HEAD-Route einschließlich ungültiger
+  Parameter, Prozent-Kodierung, Sicherheitsprüfungen (Host, `X-NovaTally`), statischer Dateien, Bilder, CSV-Export und
+  Update-Prüfung gegen eine nachgebildete GitHub-API. Verglichen werden Statuscode, sicherheitsrelevante Header und
+  JSON bzw. Bytes.
+- **http-post** (je Zeitpunkt): dieselbe Folge von POST-Aufrufen gegen beide Server – gültige und ungültige
+  Eingaben (fehlende Felder, falsche Typen, zu große oder kaputte Anfragen), Umbenennen, Ausschließen, Zusammenführen,
+  Nachtragen, Bearbeiten, Löschen, Bilder, Steam-Import, Einstellungen, Bibliothek. Danach werden alle Tabellen beider
+  Datenbanken, die Namen der Sicherungen und die Bilddateien verglichen.
+- **library**: alle Parser (VDF, ACF, `libraryfolders.vdf`, Steam, Steam-Spielzeit, Epic, Unterordner, installierte
+  Programme, Gesamtscan, Zusammenfassung) auf dieselben Beispieldateien mit Grenzfällen (BOM, CRLF, Unicode,
+  kaputte Dateien, Symlinks …): `NovaTally.Cli library` gegen `novatally/library.py`.
+
+## Oberfläche im Browser
+
+```bash
+python3 tools/ui_check.py [--out <ordner>]    # C#-Server mit Demo-Daten in headless Chromium
+python3 tools/ui_check.py --python            # zum Vergleich der Python-Server
+```
+
+Öffnet Übersicht (mit Wochenrückblick), Spieleliste, Spielseite, Sitzungen und Einstellungen, schließt den
+Wochenrückblick und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der Konsole und jeden Fehler im Browser-Log
+(z. B. CSP-Verstöße, fehlgeschlagene Anfragen). `--out` speichert Screenshots. Läuft in der CI unter Linux mit.
