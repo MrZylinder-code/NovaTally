@@ -45,7 +45,8 @@ $neu
 - **Web-Installer:** NovaTally-WebSetup.exe ist nur wenige MB groß. Er lädt beim Installieren den neuesten
   NovaTally-Setup.exe (Internet nötig), prüft dessen Prüfsumme und führt ihn aus – praktisch zum Weitergeben.
 - **Ohne Installation:** NovaTally-portable.zip an einen festen Ort entpacken (z. B. ``C:\Tools\NovaTally``) und
-  ``NovaTally.exe`` starten. Updates dann von Hand.
+  ``NovaTally.exe`` starten. Zum Aktualisieren das neue ZIP darüber entpacken; *Jetzt aktualisieren* in NovaTally
+  installiert die neue Version stattdessen regulär (nach ``%LOCALAPPDATA%\Programs\NovaTally``).
 
 Voraussetzungen: Windows 10 oder 11 (64 Bit). .NET muss nicht installiert sein, es ist enthalten. Für das
 NovaTally-Fenster wird Microsoft WebView2 genutzt (bei Windows 11 vorhanden; der Installer bietet es sonst an).

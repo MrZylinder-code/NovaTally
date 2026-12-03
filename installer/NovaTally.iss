@@ -25,7 +25,7 @@
 #define MyAppURL "https://github.com/MrZylinder-code/NovaTally"
 #define WebView2Guid "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 #define SetupName "NovaTally-Setup.exe"
-; Liste der installierten Programmdateien (tools\publish_app.ps1) – das nächste Update löscht genau diese Dateien
+; Liste der installierten Programmdateien (tools\publish_app.ps1) – das nächste Update löscht davon, was es nicht mehr gibt
 #define FileList "Programmdateien.txt"
 #ifndef LatestUrl
   #define LatestUrl "https://github.com/MrZylinder-code/NovaTally/releases/latest/download/"
@@ -142,11 +142,13 @@ Type: filesandordirs; Name: "{app}\_internal"
 ; Reste des Update-Buttons der früheren Einzel-EXE (bis 1.8.0)
 Type: files; Name: "{app}\NovaTally.old.exe"
 Type: files; Name: "{app}\NovaTally.new.exe"
-; Dateien einer früheren 2.x-Version löscht RemoveOldProgramFiles (nach Programmdateien.txt) – siehe [Code]
+; Dateien einer früheren 2.x-Version, die es nicht mehr gibt, löscht RemoveOldProgramFiles (Programmdateien.txt) – siehe [Code]
 
 [Files]
 ; Programmordner von NovaTally 2.0 (.NET, self-contained): NovaTally.exe, NovaTally.dll, Laufzeit, Programmdateien.txt
 Source: "..\dist\NovaTally\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Dieselbe Liste noch einmal zum Vergleichen vor dem Kopieren (RemoveOldProgramFiles)
+Source: "..\dist\NovaTally\{#FileList}"; Flags: dontcopy
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
@@ -353,23 +355,39 @@ begin
 end;
 
 #ifndef WebSetup
-{ Programmdateien einer früheren 2.x-Version löschen (Liste aus deren Programmdateien.txt), damit keine Bibliotheken
-  zurückbleiben, die es in der neuen Version nicht mehr gibt. Nur Dateien aus der Liste – nie andere Dateien im Ordner;
-  Daten liegen ohnehin unter %APPDATA%\NovaTally. Danach leere Unterordner entfernen. }
+{ Eintrag aus Programmdateien.txt: relativer Pfad mit \, leer für Kommentare und alles, was aus dem Ordner führt }
+function ListEntry(Line: String): String;
+begin
+  Result := Trim(Line);
+  StringChangeEx(Result, '/', '\', True);
+  if (Result = '') or (Copy(Result, 1, 1) = '#') or (Copy(Result, 1, 1) = '\') or (Pos(':', Result) > 0) or (Pos('..', Result) > 0) then
+    Result := '';
+end;
+
+{ Programmdateien einer früheren 2.x-Version löschen, die es in der neuen Version nicht mehr gibt (alte Liste aus
+  dem Programmordner, neue aus diesem Installer), damit keine veralteten Bibliotheken liegen bleiben. Dateien, die es weiter gibt,
+  überschreibt Setup danach – bricht das Update ab, bleibt die bisherige Version also startfähig. Nur Dateien aus der
+  Liste, nie andere Dateien im Ordner; Daten liegen ohnehin unter %APPDATA%\NovaTally. Danach leere Unterordner
+  entfernen. }
 procedure RemoveOldProgramFiles();
 var
-  Lines: TArrayOfString;
+  Lines, NewLines: TArrayOfString;
   I: Integer;
-  Base, Rel, Dir: String;
+  Base, Rel, Dir, Keep: String;
 begin
   Base := AddBackslash(ExpandConstant('{app}'));
   if not LoadStringsFromFile(Base + '{#FileList}', Lines) then
     Exit;
+  ExtractTemporaryFile('{#FileList}');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\{#FileList}'), NewLines) then
+    RaiseException('Programmdateien.txt fehlt im Installer');
+  Keep := '|';
+  for I := 0 to GetArrayLength(NewLines) - 1 do
+    Keep := Keep + Lowercase(ListEntry(NewLines[I])) + '|';
   for I := 0 to GetArrayLength(Lines) - 1 do
   begin
-    Rel := Trim(Lines[I]);
-    StringChangeEx(Rel, '/', '\', True);
-    if (Rel = '') or (Copy(Rel, 1, 1) = '#') or (Copy(Rel, 1, 1) = '\') or (Pos(':', Rel) > 0) or (Pos('..', Rel) > 0) then
+    Rel := ListEntry(Lines[I]);
+    if (Rel = '') or (Pos('|' + Lowercase(Rel) + '|', Keep) > 0) then
       Continue;
     if FileExists(Base + Rel) and not DeleteFile(Base + Rel) then
       Log('Konnte alte Programmdatei nicht löschen: ' + Rel);

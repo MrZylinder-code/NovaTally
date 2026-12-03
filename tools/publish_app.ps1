@@ -1,7 +1,7 @@
 # Erzeugt den Programmordner dist\NovaTally\ von NovaTally 2.0 (C#): dotnet publish der Windows-App,
 # self-contained, kein Single-File, kein Trimming, ohne .pdb/.xml (siehe dotnet/NovaTally.App/NovaTally.App.csproj).
-# Dazu die Dateiliste Programmdateien.txt: Der Installer loescht beim naechsten Update genau diese Dateien,
-# bevor er die neuen ablegt - so bleiben keine Bibliotheken einer aelteren Version liegen.
+# Dazu die Dateiliste Programmdateien.txt: Der Installer loescht beim naechsten Update die Dateien daraus, die es in
+# der neuen Version nicht mehr gibt - so bleiben keine Bibliotheken einer aelteren Version liegen.
 # Aufruf:  pwsh tools/publish_app.ps1 [-Out dist\NovaTally]
 param([string]$Out = "dist\NovaTally")
 $ErrorActionPreference = "Stop"

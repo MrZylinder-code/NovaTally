@@ -145,7 +145,9 @@ Die alte Version vorher über ihr Tray-Symbol beenden.
 *Einstellungen → Updates → Nach Updates suchen.* Gibt es eine neue Version, zeigt NovaTally die Änderungen und
 aktualisiert sich auf Klick selbst: Es lädt den neuen `NovaTally-Setup.exe` aus den GitHub-Releases, prüft seine
 SHA-256-Prüfsumme und führt ihn ohne Rückfragen aus; danach startet NovaTally von selbst neu. Deine Daten und der
-Autostart bleiben. Die portable Variante aktualisierst du von Hand (neues ZIP entpacken und den Ordner ersetzen).
+Autostart bleiben. Die portable Variante aktualisierst du von Hand (neues ZIP darüber entpacken); *Jetzt
+aktualisieren* installiert dort stattdessen die neue Version regulär nach `%LOCALAPPDATA%\Programs\NovaTally`
+(gleiche Daten; ein eingeschalteter Autostart zeigt danach auf die installierte Version).
 Gesucht wird nur auf Klick; „Beim Start automatisch suchen“ ist standardmäßig aus.
 Mit NovaTally 1.7.0 zeigt die Update-Suche für 2.0 den Knopf *Zum Download*: dort `NovaTally-Setup.exe` laden und
 über die vorhandene Installation installieren.

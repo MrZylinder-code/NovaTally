@@ -25,7 +25,8 @@ dist\NovaTally\NovaTally.exe --demo           # Demo-Daten im Unterordner „dem
 Ausgeliefert wird ein **Programmordner** (self-contained, kein Single-File, kein Trimming; ~140 MB, kein
 vorinstalliertes .NET nötig), ohne `.pdb`/`.xml`. Datei- und Produktversion der EXE kommen aus `AppInfo.Version`
 (`Directory.Build.props`), dazu Firma, Beschreibung und Symbol. `publish_app.ps1` legt `Programmdateien.txt` dazu: die
-Liste der Dateien, die der Installer beim nächsten Update vorher löscht (damit nichts Veraltetes liegen bleibt). Optionen wie 1.x: `--demo`, `--headless` (ohne Tray und Fenster), `--port N`, `--quit`
+Liste der Dateien, von denen der Installer beim nächsten Update die nicht mehr vorhandenen löscht (damit nichts
+Veraltetes liegen bleibt). Optionen wie 1.x: `--demo`, `--headless` (ohne Tray und Fenster), `--port N`, `--quit`
 (laufende Instanz beenden, für den Installer), `--autostart` (beim Windows-Start: kein Fenster außer beim ersten Mal),
 `--updated` (Neustart nach Update). Datenordner und Protokoll wie 1.x: `%APPDATA%\NovaTally\novatally.db` und
 `novatally.log` (bzw. `NOVATALLY_DATA`).
@@ -58,7 +59,8 @@ schließt der Tracker die laufenden Sitzungen. Ein Neustart (Update, Wechsel zur
   `InstallDir`/`InstallerAutostart`) und stillen Parameter wie 1.x – ein Update über 1.7.0 (Einzel-EXE) oder 1.8.0
   (Python-Programmordner) ersetzt die Programmdateien, Daten und Autostart bleiben. Vor dem Kopieren: laufendes
   NovaTally mit `--quit` beenden, dann Prozesse aus `{app}` hart; `_internal\`, `NovaTally.old.exe`/`.new.exe` und
-  alle Dateien aus der `Programmdateien.txt` der vorigen 2.x-Version löschen. Deinstallieren entfernt auch
+  die Dateien aus der `Programmdateien.txt` der vorigen 2.x-Version löschen, die es in der neuen nicht mehr gibt (die
+  übrigen überschreibt Setup – ein abgebrochenes Update lässt die alte Version startfähig). Deinstallieren entfernt auch
   `%APPDATA%\NovaTally\webview`.
 - `tools/installer_test.ps1`: frisch, überinstallieren, stilles Update in beide Autostart-Richtungen, Deinstallation,
   Update über eine laufende v1.7.0 (Setup aus dem Release, Prüfsumme) und über eine laufende 1.8.0 (Python, in der CI
