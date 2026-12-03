@@ -1,4 +1,5 @@
-# Baut dist\NovaTally-Setup.exe und dist\NovaTally-WebSetup.exe mit Inno Setup (erwartet dist\NovaTally\).
+# Baut dist\NovaTally-Setup.exe und dist\NovaTally-WebSetup.exe mit Inno Setup (erwartet den Programmordner
+# dist\NovaTally\ aus tools\publish_app.ps1).
 # Fehlt Inno Setup, wird es per winget oder Chocolatey installiert (falls vorhanden).
 # Aufruf:  pwsh tools/build_installer.ps1
 #          pwsh tools/build_installer.ps1 -WebSetupTestUrl http://127.0.0.1:8765/
@@ -32,12 +33,13 @@ if (-not $iscc) {
   $iscc = Find-Iscc
 }
 if (-not $iscc) { throw "Inno Setup (ISCC.exe) nicht gefunden. Bitte von https://jrsoftware.org/isdl.php installieren." }
-# Der Installer enthaelt den Programmordner (onedir), nicht die portable EXE
-if (-not (Test-Path "dist\NovaTally\NovaTally.exe") -or -not (Test-Path "dist\NovaTally\_internal")) {
-  throw "dist\NovaTally\ (Programmordner) fehlt - zuerst tools\build_exe.py ausfuehren."
+# Der Installer enthaelt den Programmordner von NovaTally 2.0 (tools\publish_app.ps1)
+foreach ($f in @("NovaTally.exe", "NovaTally.dll", "Programmdateien.txt")) {
+  if (-not (Test-Path "dist\NovaTally\$f")) { throw "dist\NovaTally\$f fehlt - zuerst tools\publish_app.ps1 ausfuehren." }
 }
+if (Test-Path "dist\NovaTally\_internal") { throw "dist\NovaTally\ enthaelt _internal (Python-Build) - tools\publish_app.ps1 neu ausfuehren." }
 
-$version = (python -c "import novatally; print(novatally.__version__)").Trim()
+$version = & (Join-Path $PSScriptRoot "version.ps1")
 if ($WebSetupTestUrl) {
   & $iscc "/Qp" "/DMyAppVersion=$version" "/DWebSetup" "/DLatestUrl=$WebSetupTestUrl" "/DOutputName=NovaTally-WebSetup-Test" "installer\NovaTally.iss"
   if ($LASTEXITCODE -ne 0) { throw "Inno Setup (Test-Web-Installer) ist mit Fehler $LASTEXITCODE abgebrochen." }

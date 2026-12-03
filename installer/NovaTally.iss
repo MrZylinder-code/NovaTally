@@ -1,14 +1,21 @@
 ﻿; NovaTally – Installer (Inno Setup 6)
-; Bauen:  ISCC /DMyAppVersion=1.3.0 installer\NovaTally.iss              -> dist\NovaTally-Setup.exe
-;           (enthält den Programmordner dist\NovaTally\ aus tools\build_exe.py: NovaTally.exe + _internal)
-;         ISCC /DMyAppVersion=1.3.0 /DWebSetup installer\NovaTally.iss   -> dist\NovaTally-WebSetup.exe
+; Bauen:  tools\build_installer.ps1 (nach tools\publish_app.ps1), oder von Hand:
+;         ISCC /DMyAppVersion=2.0.0 installer\NovaTally.iss              -> dist\NovaTally-Setup.exe
+;           (enthält den Programmordner dist\NovaTally\ von NovaTally 2.0: NovaTally.exe, NovaTally.dll,
+;            .NET-Laufzeit und Programmdateien.txt)
+;         ISCC /DMyAppVersion=2.0.0 /DWebSetup installer\NovaTally.iss   -> dist\NovaTally-WebSetup.exe
 ;           (klein; lädt beim Installieren den neuesten NovaTally-Setup.exe von GitHub, prüft seine
 ;            SHA-256-Prüfsumme und führt ihn still aus – installiert wird also genau wie mit dem vollen Installer)
 ;         Nur für Tests: /DLatestUrl=http://127.0.0.1:8765/ /DOutputName=NovaTally-WebSetup-Test
 ;
 ; Standard: Installation nur für den aktuellen Benutzer nach %LOCALAPPDATA%\Programs\NovaTally –
 ; ohne Administratorrechte. Updates aus NovaTally heraus laden den neuen Installer und starten ihn mit
-; /SILENT /STARTAPP=1 (ohne Rückfragen, startet NovaTally danach wieder – bei Abbruch die bisherige Version).
+; /SILENT /NORESTART /STARTAPP=1 /MERGETASKS="autostart" bzw. "!autostart" (ohne Rückfragen, startet NovaTally danach
+; wieder – bei Abbruch die bisherige Version). So rufen ihn NovaTally 1.x (Python) und 2.x (C#) gleich auf.
+;
+; Update über NovaTally 1.x: gleiche AppId, gleicher Ordner, gleiche Registry-Werte. Der Installer beendet die laufende
+; Version, löscht ihre Programmdateien (_internal\ bzw. die Einzel-EXE-Reste) und legt den .NET-Programmordner ab.
+; Die Daten liegen getrennt unter %APPDATA%\NovaTally und bleiben unverändert (gleiches Datenbankschema).
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -18,6 +25,8 @@
 #define MyAppURL "https://github.com/MrZylinder-code/NovaTally"
 #define WebView2Guid "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 #define SetupName "NovaTally-Setup.exe"
+; Liste der installierten Programmdateien (tools\publish_app.ps1) – das nächste Update löscht davon, was es nicht mehr gibt
+#define FileList "Programmdateien.txt"
 #ifndef LatestUrl
   #define LatestUrl "https://github.com/MrZylinder-code/NovaTally/releases/latest/download/"
 #endif
@@ -100,16 +109,16 @@ de.ReqWebView=Microsoft WebView2 (für das NovaTally-Fenster)
 en.ReqWebView=Microsoft WebView2 (for the NovaTally window)
 de.WebViewHint=wird nach der Installation angeboten – ohne öffnet NovaTally im Browser
 en.WebViewHint=will be offered after installation – without it NovaTally opens in your browser
-de.ReqInternet=Internetverbindung (lädt den aktuellen NovaTally-Installer, ca. 25 MB)
-en.ReqInternet=Internet connection (downloads the latest NovaTally installer, about 25 MB)
+de.ReqInternet=Internetverbindung (lädt den aktuellen NovaTally-Installer, ca. 45 MB)
+en.ReqInternet=Internet connection (downloads the latest NovaTally installer, about 45 MB)
 de.SetupFailed=Der heruntergeladene NovaTally-Installer ist mit einem Fehler beendet worden (%1).%n%nBitte den vollständigen Installer „NovaTally-Setup.exe“ verwenden.
 en.SetupFailed=The downloaded NovaTally installer failed (%1).%n%nPlease use the full installer "NovaTally-Setup.exe".
 de.DownloadFailed=Die aktuelle NovaTally-Version konnte nicht heruntergeladen werden:%n%n%1%n%nBitte Internetverbindung prüfen und erneut versuchen – oder den vollständigen Installer „NovaTally-Setup.exe“ verwenden.
 en.DownloadFailed=The latest NovaTally version could not be downloaded:%n%n%1%n%nPlease check your internet connection and try again – or use the full installer "NovaTally-Setup.exe".
 de.ShaInvalid=Die Prüfsummen-Datei auf GitHub ist unlesbar.
 en.ShaInvalid=The checksum file on GitHub is unreadable.
-de.ReqDisk=Speicherplatz: ca. 60 MB
-en.ReqDisk=Disk space: about 60 MB
+de.ReqDisk=Speicherplatz: ca. 150 MB
+en.ReqDisk=Disk space: about 150 MB
 de.ReqAdmin=Administratorrechte: nicht nötig (Installation nur für dich)
 en.ReqAdmin=Administrator rights: not required (installs for you only)
 de.ReqData=Deine Spieldaten liegen getrennt unter %APPDATA%\NovaTally und bleiben bei Updates erhalten.
@@ -128,15 +137,18 @@ Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:Tas
 ; Nur im vollen Installer. Der Web-Installer installiert nichts selbst, sondern führt NovaTally-Setup.exe aus.
 #ifndef WebSetup
 [InstallDelete]
-; _internal immer vollständig ersetzen – keine Bibliotheken einer älteren Version zurücklassen
+; Python-Programmordner von NovaTally 1.8.0 („onedir“) – ganz entfernen
 Type: filesandordirs; Name: "{app}\_internal"
 ; Reste des Update-Buttons der früheren Einzel-EXE (bis 1.8.0)
 Type: files; Name: "{app}\NovaTally.old.exe"
 Type: files; Name: "{app}\NovaTally.new.exe"
+; Dateien einer früheren 2.x-Version, die es nicht mehr gibt, löscht RemoveOldProgramFiles (Programmdateien.txt) – siehe [Code]
 
 [Files]
-; Programmordner (PyInstaller „onedir“): NovaTally.exe und _internal
+; Programmordner von NovaTally 2.0 (.NET, self-contained): NovaTally.exe, NovaTally.dll, Laufzeit, Programmdateien.txt
 Source: "..\dist\NovaTally\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Dieselbe Liste noch einmal zum Vergleichen vor dem Kopieren (RemoveOldProgramFiles)
+Source: "..\dist\NovaTally\{#FileList}"; Flags: dontcopy
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
@@ -303,19 +315,88 @@ begin
 #endif
 end;
 
-{ Laufendes NovaTally sauber beenden (speichert die aktuelle Sitzung), notfalls hart }
+{ Laufendes NovaTally sauber beenden (speichert die aktuelle Sitzung), notfalls hart – aber nur Prozesse aus diesem
+  Programmordner (auch 1.x: Einzel-EXE mit zwei Prozessen, Python-Programmordner). Eine NovaTally.exe anderswo
+  (z. B. eine portable Kopie) bleibt unberührt; „--quit“ beendet ohnehin die Instanz, die gerade läuft. }
+function GetLongPathName(ShortPath: String; LongPath: String; Size: Cardinal): Cardinal;
+  external 'GetLongPathNameW@kernel32.dll stdcall';
+
+{ Ordner in Langform (Windows meldet Prozesspfade lang, der Installationsordner kann eine 8.3-Kurzform wie C:\PROGRA~1 sein),
+  mit \ am Ende und für einen PowerShell-Text in einfachen Anführungszeichen }
+function PsDir(Dir: String): String;
+var
+  Buf: String;
+  N: Cardinal;
+begin
+  SetLength(Buf, 1024);
+  N := GetLongPathName(Dir, Buf, 1024);
+  if (N > 0) and (N < 1024) then
+    Dir := Copy(Buf, 1, N);
+  Result := AddBackslash(Dir);
+  StringChangeEx(Result, '''', '''''', True);
+end;
+
 procedure StopRunningApp();
 var
   Rc: Integer;
-  Exe: String;
+  Exe, Dir, Cmd: String;
 begin
-  Exe := ExpandConstant('{app}\{#MyAppExe}');
+  Dir := ExpandConstant('{app}');
+  Exe := Dir + '\{#MyAppExe}';
   if FileExists(Exe) then
     Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Rc);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExe}', '', SW_HIDE, ewWaitUntilTerminated, Rc);
-  { Zeit zum Freigeben der Dateien in _internal, bevor sie ersetzt werden }
+  Cmd := 'Get-Process -Name NovaTally -ErrorAction SilentlyContinue | ' +
+         'Where-Object { $_.Path -and $_.Path.StartsWith(''' + PsDir(Dir) + ''', [StringComparison]::OrdinalIgnoreCase) } | ' +
+         'Stop-Process -Force -ErrorAction SilentlyContinue';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Cmd + '"', '', SW_HIDE, ewWaitUntilTerminated, Rc);
+  { Zeit zum Freigeben der Programmdateien, bevor sie ersetzt werden }
   Sleep(1500);
 end;
+
+#ifndef WebSetup
+{ Eintrag aus Programmdateien.txt: relativer Pfad mit \, leer für Kommentare und alles, was aus dem Ordner führt }
+function ListEntry(Line: String): String;
+begin
+  Result := Trim(Line);
+  StringChangeEx(Result, '/', '\', True);
+  if (Result = '') or (Copy(Result, 1, 1) = '#') or (Copy(Result, 1, 1) = '\') or (Pos(':', Result) > 0) or (Pos('..', Result) > 0) then
+    Result := '';
+end;
+
+{ Programmdateien einer früheren 2.x-Version löschen, die es in der neuen Version nicht mehr gibt (alte Liste aus
+  dem Programmordner, neue aus diesem Installer), damit keine veralteten Bibliotheken liegen bleiben. Dateien, die es weiter gibt,
+  überschreibt Setup danach – bricht das Update ab, bleibt die bisherige Version also startfähig. Nur Dateien aus der
+  Liste, nie andere Dateien im Ordner; Daten liegen ohnehin unter %APPDATA%\NovaTally. Danach leere Unterordner
+  entfernen. }
+procedure RemoveOldProgramFiles();
+var
+  Lines, NewLines: TArrayOfString;
+  I: Integer;
+  Base, Rel, Dir, Keep: String;
+begin
+  Base := AddBackslash(ExpandConstant('{app}'));
+  if not LoadStringsFromFile(Base + '{#FileList}', Lines) then
+    Exit;
+  ExtractTemporaryFile('{#FileList}');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\{#FileList}'), NewLines) then
+    RaiseException('Programmdateien.txt fehlt im Installer');
+  Keep := '|';
+  for I := 0 to GetArrayLength(NewLines) - 1 do
+    Keep := Keep + Lowercase(ListEntry(NewLines[I])) + '|';
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    Rel := ListEntry(Lines[I]);
+    if (Rel = '') or (Pos('|' + Lowercase(Rel) + '|', Keep) > 0) then
+      Continue;
+    if FileExists(Base + Rel) and not DeleteFile(Base + Rel) then
+      Log('Konnte alte Programmdatei nicht löschen: ' + Rel);
+    Dir := ExtractFileDir(Base + Rel);
+    while (Length(Dir) > Length(Base)) and RemoveDir(Dir) do
+      Dir := ExtractFileDir(Dir);
+  end;
+end;
+#endif
 
 { Update aus NovaTally heraus: NovaTally startet den Installer mit /SILENT /STARTAPP=1 }
 function StartAfterUpdate(): Boolean;
@@ -357,6 +438,10 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+#ifndef WebSetup
+  if CurStep = ssInstall then
+    RemoveOldProgramFiles();
+#endif
   if CurStep = ssDone then
     InstallDone := True;
   if CurStep = ssPostInstall then
@@ -401,6 +486,8 @@ begin
   if CurUninstallStep = usPostUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NovaTally');
+    { Zwischenspeicher des NovaTally-Fensters (WebView2) – keine Spieldaten }
+    DelTree(ExpandConstant('{userappdata}\NovaTally\webview'), True, True, True);
     if SuppressibleMsgBox(CustomMessage('DeleteData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       DelTree(ExpandConstant('{userappdata}\NovaTally'), True, True, True);
   end;

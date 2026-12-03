@@ -4,23 +4,15 @@ cd /d "%~dp0"
 title NovaTally bauen
 echo.
 echo  =============================================
-echo   NovaTally - baut dist\NovaTally\ und dist\NovaTally.exe
+echo   NovaTally - baut den Programmordner dist\NovaTally\
 echo  =============================================
 echo.
 
-rem --- Python suchen (erst den Python-Launcher "py", dann "python") ---
-set "PY="
-py -3 --version >nul 2>nul && set "PY=py -3"
-if not defined PY python --version >nul 2>nul && set "PY=python"
-if not defined PY (
-  echo FEHLER: Python wurde nicht gefunden.
-  echo Bitte Python 3.11 oder neuer von https://www.python.org/downloads/ installieren
-  echo und beim Installieren "Add python.exe to PATH" anhaken.
-  goto :fehler
-)
-%PY% -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+rem --- .NET SDK suchen ---
+dotnet --list-sdks 2>nul | findstr /B "10." >nul
 if errorlevel 1 (
-  echo FEHLER: Python ist zu alt. Benoetigt wird Python 3.11 oder neuer.
+  echo FEHLER: Das .NET 10 SDK wurde nicht gefunden.
+  echo Bitte von https://dotnet.microsoft.com/download/dotnet/10.0 installieren ^(SDK, Windows x64^).
   goto :fehler
 )
 
@@ -31,40 +23,25 @@ if not errorlevel 1 (
   goto :fehler
 )
 
-echo [1/4] Virtuelle Umgebung .venv anlegen ...
-if not exist ".venv\Scripts\python.exe" (
-  %PY% -m venv .venv || goto :fehler
-)
-set "VPY=.venv\Scripts\python.exe"
-
-echo [2/4] Pakete installieren (psutil, pystray, Pillow, PyInstaller) ...
-"%VPY%" -m pip install --disable-pip-version-check -q --upgrade pip || goto :fehler
-"%VPY%" -m pip install --disable-pip-version-check -q -r requirements.txt pyinstaller || goto :fehler
-
-echo [3/4] Symbol pruefen ...
-if not exist "novatally\web\icon.ico" "%VPY%" tools\make_icon.py || goto :fehler
-
-echo [4/4] NovaTally bauen - Programmordner und portable EXE (dauert 1-3 Minuten) ...
-"%VPY%" tools\build_exe.py || goto :fehler
+echo [1/2] NovaTally bauen - Programmordner dist\NovaTally\ (dauert 1-2 Minuten) ...
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish_app.ps1 || goto :fehler
 
 rem --- Optional: Installer bauen, wenn Inno Setup installiert ist ---
 set "ISCC="
 if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
 if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 if defined ISCC (
-  echo Installer bauen ...
-  for /f %%v in ('"%VPY%" -c "import novatally; print(novatally.__version__)"') do set "NTVER=%%v"
-  "%ISCC%" /Qp /DMyAppVersion=%NTVER% installer\NovaTally.iss || goto :fehler
-  echo  Installer: %CD%\dist\NovaTally-Setup.exe
+  echo [2/2] Installer bauen ...
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_installer.ps1 || goto :fehler
 ) else (
-  echo Hinweis: Inno Setup nicht gefunden - es wird nur die EXE gebaut (Installer optional^).
+  echo [2/2] Hinweis: Inno Setup nicht gefunden - es wird nur der Programmordner gebaut ^(Installer optional^).
 )
 
 echo.
 echo  Fertig!
-echo   Portable EXE:   %CD%\dist\NovaTally.exe
-echo   Programmordner: %CD%\dist\NovaTally\  (NovaTally.exe darin nur zusammen mit _internal verwenden)
-echo  Doppelklick auf eine der beiden NovaTally.exe startet NovaTally.
+echo   Programmordner: %CD%\dist\NovaTally\  (NovaTally.exe darin nur zusammen mit den Dateien daneben verwenden)
+if defined ISCC echo   Installer:      %CD%\dist\NovaTally-Setup.exe
 echo.
 start "" explorer "%CD%\dist"
 pause

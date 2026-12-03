@@ -69,42 +69,48 @@ jobs:
         if: runner.os == 'Windows'
         run: dotnet test dotnet/NovaTally.sln -c Release --no-build
 
-      - name: Windows-App veröffentlichen (Programmordner, self-contained, kein Single-File)
+      - name: Windows-App veröffentlichen (Programmordner dist\NovaTally, self-contained, kein Single-File)
         if: runner.os == 'Windows'
-        run: dotnet publish dotnet/NovaTally.App/NovaTally.App.csproj -c Release -r win-x64 --self-contained -o dist-cs/NovaTally
+        shell: pwsh
+        run: ./tools/publish_app.ps1
+
+      - name: Programmordner prüfen (Versionsinfos, keine .pdb/.xml, kein _internal, Größe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/check_build.ps1
 
       - name: Windows-Teile prüfen (Prozesse mit EXE-Pfad, Tray-Symbol, Autostart-Befehl, Bibliothek, WebView2)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist-cs\NovaTally\NovaTally.exe -ArgumentList "--selfcheck", "selfcheck.txt" -Wait -PassThru
+          $p = Start-Process -FilePath dist\NovaTally\NovaTally.exe -ArgumentList "--selfcheck", "selfcheck.txt" -Wait -PassThru
           Get-Content selfcheck.txt
           if ($p.ExitCode -ne 0) { throw "Selbstprüfung fehlgeschlagen ($($p.ExitCode))" }
 
       - name: C#-App starten und Oberfläche abrufen
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/smoke_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+        run: ./tools/smoke_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
       - name: C#-App - Neustart nach Update prüfen
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/restart_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+        run: ./tools/restart_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
       - name: C#-App - Autostart über die API (Run-Schlüssel, wird aufgeräumt)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/autostart_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+        run: ./tools/autostart_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
       - name: C#-App - Spiel starten → Sitzung erfasst (Ende-zu-Ende)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/tracker_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+        run: ./tools/tracker_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
       - name: C#-App - eigenes Fenster lädt die Oberfläche, zweiter Start zeigt es
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/window_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe -CheckLoaded
+        run: ./tools/window_test.ps1 -Exe dist\NovaTally\NovaTally.exe -CheckLoaded
 
       - name: C#-App als Download bereitstellen
         if: runner.os == 'Windows'
@@ -112,7 +118,7 @@ jobs:
         continue-on-error: true  # volles Artefakt-Kontingent soll den Test nicht rot machen
         with:
           name: NovaTally-2-app
-          path: dist-cs/NovaTally/
+          path: dist/NovaTally/
           retention-days: 7
 
       - uses: actions/setup-python@v5
@@ -132,43 +138,81 @@ jobs:
           TZ: Europe/Berlin
         run: python tools/ui_check.py --no-build
 
-  build:
-    name: Windows-EXE bauen
-    needs: tests
+  py18-setup:
+    # Vergleichsstand für den Installer-Test: NovaTally 1.8.0 (Python, PyInstaller-Programmordner) so, wie es beim
+    # User installiert ist – gebaut aus dem letzten Stand vor dem Umstieg (dec7a26). Nur für den Test, wird nicht
+    # veröffentlicht; Starter nicht selbst kompiliert (spart Zeit, für den Test egal).
+    name: Vergleich – Setup 1.8.0 (Python) bauen
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dec7a26b0d96de08889455e7af6ca738e77d97b4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Pakete installieren
-        run: python -m pip install --disable-pip-version-check -q -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -q -r requirements.txt pyinstaller
 
-      - name: PyInstaller mit selbst kompiliertem Starter (weniger Defender-Fehlalarme)
+      - name: Programmordner 1.8.0 bauen
+        run: python tools/build_exe.py --variant onedir
+
+      - name: Setup 1.8.0 bauen
         shell: pwsh
-        run: ./tools/install_pyinstaller.ps1
+        run: ./tools/build_installer.ps1
 
-      - name: NovaTally bauen – Programmordner und portable EXE (wie build.bat)
-        run: python tools/build_exe.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaTally-1.8.0-python-setup
+          path: dist/NovaTally-Setup.exe
+          retention-days: 1
 
-      - name: Beide Varianten prüfen (Aufbau, Versionsinfos, Größe)
+  build:
+    # Baut genau wie .github/workflows/release.yml (gleiche Skripte), nur ohne Veröffentlichung – dazu den
+    # Update-Test über 1.8.0 (Python) und die Prüfung der Release-Workflows samt Übergang von 1.7.0.
+    name: Windows-Setup bauen (wie Release)
+    needs: py18-setup
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@v5  # lokaler Release-Server im Web-Installer-Test, release_check.py
+        with:
+          python-version: "3.12"
+
+      - name: Version im Code (AppInfo.cs = novatally/__init__.py)
+        shell: pwsh
+        run: |
+          $code = ./tools/version.ps1
+          $py = python -c "import novatally; print(novatally.__version__)"
+          if ($py -ne $code) { throw "novatally/__init__.py ($py) passt nicht zu AppInfo.cs ($code)" }
+          Write-Host "Version $code"
+
+      - name: Bauen
+        run: dotnet build dotnet/NovaTally.sln -c Release
+
+      - name: Tests
+        run: dotnet test dotnet/NovaTally.sln -c Release --no-build
+
+      - name: Programmordner erzeugen (dotnet publish)
+        shell: pwsh
+        run: ./tools/publish_app.ps1
+
+      - name: Programmordner prüfen (Versionsinfos, keine .pdb/.xml, Größe)
         shell: pwsh
         run: ./tools/check_build.ps1
 
-      - name: Portable EXE starten und Oberfläche abrufen
-        shell: pwsh
-        run: ./tools/smoke_test.ps1 -Exe dist\NovaTally.exe
-
-      - name: Programmordner starten und Oberfläche abrufen
+      - name: Starten und Oberfläche abrufen
         shell: pwsh
         run: ./tools/smoke_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
-      - name: Neustart nach Update prüfen – portable EXE (eigener Temp-Ordner)
-        shell: pwsh
-        run: ./tools/restart_test.ps1 -Exe dist\NovaTally.exe
-
-      - name: Neustart nach Update prüfen – Programmordner
+      - name: Neustart nach Update prüfen
         shell: pwsh
         run: ./tools/restart_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
@@ -176,27 +220,41 @@ jobs:
         shell: pwsh
         run: ./tools/build_installer.ps1
 
-      - name: Installer testen (Programmordner installieren, still aktualisieren, Update über v1.7.0, deinstallieren)
+      - uses: actions/download-artifact@v4
+        with:
+          name: NovaTally-1.8.0-python-setup
+          path: py18
+
+      - name: Installer testen (frisch, Update, still mit Autostart, Deinstallation, Update über v1.7.0 und 1.8.0)
         shell: pwsh
-        run: ./tools/installer_test.ps1
+        run: ./tools/installer_test.ps1 -Py18Setup py18\NovaTally-Setup.exe
 
       - name: Web-Installer testen (lokal mit dem neuen Installer, dann gegen das neueste Release auf GitHub)
         shell: pwsh
         run: ./tools/websetup_test.ps1
 
-      - name: Eigenes Fenster prüfen (informativ)
-        continue-on-error: true
+      - name: Release-Dateien, Prüfsummen und Release-Text (wie release.yml)
         shell: pwsh
-        run: ./tools/window_test.ps1 -Exe dist\NovaTally.exe
+        run: ./tools/release_assets.ps1
 
-      - name: EXE als Download bereitstellen
+      - name: Release-Workflows und Übergang von 1.7.0 prüfen
+        shell: pwsh
+        env:
+          PYTHONUTF8: 1
+        run: |
+          git fetch --depth=1 origin tag v1.7.0
+          python -m pip install --disable-pip-version-check -q pyyaml
+          python tools/release_check.py
+
+      - name: Setup und Programmordner als Download bereitstellen
         uses: actions/upload-artifact@v4
         continue-on-error: true  # volles Artefakt-Kontingent soll den Test nicht rot machen
         with:
-          name: NovaTally-exe
+          name: NovaTally-2.0-setup
           path: |
-            dist/NovaTally.exe
-            dist/NovaTally/
             dist/NovaTally-Setup.exe
             dist/NovaTally-WebSetup.exe
+            dist/NovaTally-portable.zip
+            dist/*.sha256
+            dist/release-notes.md
           retention-days: 7

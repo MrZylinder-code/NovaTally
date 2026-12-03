@@ -3,9 +3,37 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
-## 1.8.0
+## 2.0.0
 
-Komfort:
+**NovaTally 2.0 ist eine Neuschreibung in C# (.NET 10).** Für dich bleibt alles wie gewohnt: gleiche Oberfläche,
+gleiche Funktionen, gleiche Daten. Unter der Haube ist NovaTally jetzt ein normales Windows-Programm statt einer
+mit PyInstaller gepackten Python-Anwendung:
+
+- **Weniger Virus-Fehlalarme**: Der Microsoft Defender hat die PyInstaller-EXE teils fälschlich als Trojaner gemeldet
+  („Trojan:Win32/Bearfoos.A!ml“). NovaTally 2.0 besteht aus `NovaTally.exe`, `NovaTally.dll` und der von Microsoft
+  signierten .NET-Laufzeit – nichts wird mehr beim Start entpackt. Ausschließen lassen sich Fehlalarme ohne eigene
+  Code-Signatur trotzdem nicht; die FAQ erklärt, was dann zu tun ist.
+- **Sparsamer im Hintergrund**: Das Fenster (WebView2) lädt erst, wenn du es öffnest.
+- **Nichts zusätzlich installieren**: .NET ist enthalten. Voraussetzung bleibt Windows 10 oder 11 (64 Bit).
+- **Deine Daten bleiben**: `%APPDATA%\NovaTally` (Spielzeiten, Einstellungen, Sicherungen, Cover) wird ohne
+  Umwandlung weiterbenutzt (gleiches Datenbankformat).
+
+Umstieg von 1.x:
+
+- **Einfach `NovaTally-Setup.exe` drüber installieren** – vorher nichts deinstallieren. Der Installer beendet das
+  laufende NovaTally, entfernt die alten Programmdateien (Einzel-EXE bzw. Ordner `_internal`) und installiert 2.0 in
+  denselben Ordner; Autostart, Startmenü-Eintrag und Daten bleiben. Wer 1.7.0 benutzt, findet unter
+  *Nach Updates suchen* die neue Version mit dem Knopf *Zum Download*.
+- Updates per Knopf laufen ab jetzt immer über den Installer: ohne Rückfragen, danach startet NovaTally von selbst neu.
+  Bleiben beim Update Dateien einer älteren Version übrig, die es nicht mehr gibt, löscht der Installer sie.
+- Die **portable Variante** ist jetzt ein ZIP (`NovaTally-portable.zip`): entpacken und `NovaTally.exe` starten.
+  Die einzelne `NovaTally.exe` als Download entfällt.
+- Der **Web-Installer** (`NovaTally-WebSetup.exe`) lädt den vollständigen `NovaTally-Setup.exe`, prüft dessen
+  Prüfsumme und führt ihn still aus.
+- Beim Deinstallieren wird auch der Zwischenspeicher des NovaTally-Fensters (`%APPDATA%\NovaTally\webview`)
+  entfernt; deine Spielzeiten löscht der Deinstaller weiterhin nur auf Nachfrage.
+
+Außerdem neu (aus der nicht veröffentlichten Version 1.8.0):
 
 - **Tray-Symbol zeigt das laufende Spiel**: Beim Darüberfahren steht dort z. B. „NovaTally – Path of Exile
   (1 h 12 min)“, bei mehreren Spielen das längste plus „+1“. Aktualisiert sich alle 30 Sekunden; abschaltbar unter
@@ -20,25 +48,6 @@ Komfort:
   Spieleliste als „vorher gespielt“. Was NovaTally selbst schon gezählt hat, wird abgezogen, damit nichts doppelt
   zählt. Statistiken, Diagramme und Verlauf zeigen weiterhin nur die Zeit aus NovaTally. Wiederholbar und wieder
   entfernbar.
-
-Weniger Virus-Fehlalarme:
-
-- Der Microsoft Defender hat `NovaTally.exe` teils fälschlich als Trojaner gemeldet („Trojan:Win32/Bearfoos.A!ml“),
-  wodurch z. B. der Web-Installer abbrach. Die Release-EXE wird jetzt mit einem selbst kompilierten
-  PyInstaller-Starter gebaut statt mit dem mitgelieferten, den auch viele Schadprogramme nutzen, und trägt Versionsinfos (Produktname,
-  Version, Beschreibung). Beides senkt die Zahl solcher Fehlalarme; ausschließen lässt es sich ohne Code-Signatur
-  nicht. Die FAQ erklärt, was dann zu tun ist.
-- **Installiert wird jetzt ein Programmordner** (`NovaTally.exe` plus Unterordner `_internal`) statt einer einzelnen
-  EXE, die sich bei jedem Start in einen Temp-Ordner entpackt – auch das hält der Defender seltener für verdächtig,
-  und NovaTally startet etwas schneller. Eine bestehende Installation wird einfach überinstalliert; Ordner,
-  Autostart und Daten bleiben, Reste früherer Updates werden entfernt.
-- Der **Web-Installer** lädt jetzt den vollständigen `NovaTally-Setup.exe` (statt der EXE), prüft dessen
-  Prüfsumme und führt ihn still aus – er installiert also genau wie der normale Installer.
-- **Updates per Button** laufen bei installiertem NovaTally über den neuen Installer: ohne Rückfragen, mit
-  Fortschrittsanzeige, danach startet NovaTally von selbst neu. Wer mit 1.7.0 oder früher installiert hat und per
-  Button auf 1.8.0 aktualisiert, bekommt noch einmal die einzelne EXE; das nächste Update stellt dann auf den
-  Programmordner um (sofort geht es durch Überinstallieren mit `NovaTally-Setup.exe`). Die portable `NovaTally.exe`
-  gibt es weiterhin; sie ersetzt sich beim Update wie bisher selbst.
 
 ## 1.7.0
 

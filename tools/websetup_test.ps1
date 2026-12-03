@@ -1,7 +1,7 @@
 # Testet den Web-Installer. Er laedt NovaTally-Setup.exe samt .sha256, prueft die Pruefsumme und fuehrt den
 # Installer still aus.
 #   A) Test-Build (laedt von einem lokalen Server statt von GitHub) mit dem frisch gebauten NovaTally-Setup.exe:
-#      installiert den Programmordner, gleicher Ordner/Aufgaben, Deinstaller vorhanden, startet, deinstalliert.
+#      installiert den Programmordner von 2.0, gleicher Ordner/Aufgaben, Deinstaller vorhanden, startet, deinstalliert.
 #      Gegenprobe: falsche Pruefsumme -> bricht ab, nichts installiert.
 #   B) dist\NovaTally-WebSetup.exe wie veroeffentlicht gegen das neueste Release auf GitHub.
 # Aufruf:  pwsh tools/websetup_test.ps1   (erwartet dist\NovaTally-Setup.exe und dist\NovaTally-WebSetup.exe)
@@ -12,7 +12,7 @@ Set-Location $root
 $tmp = [System.IO.Path]::GetTempPath()
 $uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{38FBF82F-2686-499D-BAED-00986B4A6DB2}_is1"
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-$version = (python -c "import novatally; print(novatally.__version__)").Trim()
+$version = & (Join-Path $PSScriptRoot "version.ps1")
 $port = 8765
 function Check([bool]$cond, [string]$msg) {
   if (-not $cond) { throw "FEHLER: $msg" }
@@ -54,7 +54,7 @@ try {
   $dir = Join-Path $tmp ("NovaTally-WebTest-" + [guid]::NewGuid())
   $rc = Run-WebSetup "dist\NovaTally-WebSetup-Test.exe" $dir
   if ($rc -ne 0) { Show-Logs $dir; throw "Test-Web-Installer endete mit Code $rc" }
-  Check ((Test-Path "$dir\NovaTally.exe") -and (Test-Path "$dir\_internal" -PathType Container)) "Programmordner installiert (NovaTally.exe + _internal)"
+  Check ((Test-Path "$dir\NovaTally.exe") -and (Test-Path "$dir\NovaTally.dll") -and -not (Test-Path "$dir\_internal")) "Programmordner von 2.0 installiert (NovaTally.exe + NovaTally.dll)"
   $installed = (Get-FileHash "$dir\NovaTally.exe" -Algorithm SHA256).Hash
   Check ($installed -eq (Get-FileHash "dist\NovaTally\NovaTally.exe" -Algorithm SHA256).Hash) "installiert ist genau die EXE aus dem geladenen Installer"
   Check (Test-Path "$dir\unins000.exe") "Deinstaller vom heruntergeladenen Installer angelegt"
@@ -66,7 +66,7 @@ try {
 
   & (Join-Path $PSScriptRoot "smoke_test.ps1") -Exe "$dir\NovaTally.exe" -ExpectVersion $version
   Uninstall $dir
-  Check (-not (Test-Path "$dir\NovaTally.exe") -and -not (Test-Path "$dir\_internal")) "wieder deinstalliert"
+  Check (@(Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue).Count -eq 0) "wieder deinstalliert, keine Programmdateien zurueckgeblieben"
   Check (-not (Test-Path $uninstKey)) "Eintrag unter 'Apps & Features' entfernt"
 
   # Gegenprobe: Pruefsumme passt nicht zur Datei -> Abbruch, nichts installiert

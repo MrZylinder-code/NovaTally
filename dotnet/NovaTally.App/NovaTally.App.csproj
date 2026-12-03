@@ -18,10 +18,18 @@
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
+    <!-- Sauberer Programmordner: keine .pdb (auch nicht der eigenen Bibliotheken) und keine .xml-Dokus der Pakete -->
+    <DebugType>none</DebugType>
+    <AllowedReferenceRelatedFileExtensions>-</AllowedReferenceRelatedFileExtensions>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <CopyDebugSymbolFilesFromPackages>false</CopyDebugSymbolFilesFromPackages>
+    <!-- Versionsinfos der EXE (Eigenschaften → Details); Version kommt aus AppInfo.cs (Directory.Build.props) -->
     <Product>NovaTally</Product>
-    <Company>NovaTally</Company>
-    <Description>NovaTally – erfasst automatisch deine Spielzeit</Description>
-    <Copyright>MIT-Lizenz</Copyright>
+    <Company>MrZylinder-code</Company>
+    <AssemblyTitle>NovaTally - Spielzeit-Tracker</AssemblyTitle>
+    <Description>NovaTally - Spielzeit-Tracker</Description>
+    <Copyright>Copyright (c) 2026 MrZylinder-code (MIT-Lizenz)</Copyright>
   </PropertyGroup>
 
   <ItemGroup>

@@ -3,9 +3,10 @@ namespace NovaTally.Core;
 /// <summary>Name und Version, wie sie die API meldet (<c>/api/ping</c>, <c>/api/status</c>) und das Update vergleicht.</summary>
 public static class AppInfo
 {
-    /// <summary>Bis zum Umstieg auf 2.0.0 dieselbe Version wie <c>novatally/__init__.py</c> (ein Test prüft das);
-    /// der C#-Teil erhöht sie nicht (siehe CLAUDE.md), erst Lauf 4 setzt 2.0.0.</summary>
-    public const string Version = "1.8.0";
+    /// <summary>Die eine Quelle der Version: Daraus setzt <c>dotnet/Directory.Build.props</c> Datei- und Produktversion
+    /// der EXE, und <c>tools/version.ps1</c> liest sie für Installer und Release. <c>novatally/__init__.py</c> (nur noch
+    /// für die Parität) trägt dieselbe Version – ein Test prüft das.</summary>
+    public const string Version = "2.0.0";
 
     public const string Name = Config.AppName;
 }
