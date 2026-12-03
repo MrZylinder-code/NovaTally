@@ -20,10 +20,13 @@ internal sealed class MainWindow : Form
     private readonly Action _onFirstHide;
     private readonly Action _onShutdown;
     private readonly Action<Exception> _onFailed;
+    private readonly Action<string> _log;
     private bool _initStarted;
+    private bool _loggedLoad;
 
-    public MainWindow(string url, string userData, Action onFirstHide, Action onShutdown, Action<Exception> onFailed)
+    public MainWindow(string url, string userData, Action onFirstHide, Action onShutdown, Action<Exception> onFailed, Action<string> log)
     {
+        _log = log;
         _url = url;
         _userData = userData;
         _onFirstHide = onFirstHide;
@@ -94,6 +97,16 @@ internal sealed class MainWindow : Form
                 }
             };
             core.DocumentTitleChanged += (_, _) => Text = Config.AppName;  // Fenstertitel bleibt „NovaTally“
+            core.NavigationCompleted += (_, e) =>
+            {
+                if (!e.IsSuccess)
+                    _log($"Fenster: Oberfläche nicht geladen ({e.WebErrorStatus})");
+                else if (!_loggedLoad)
+                {
+                    _loggedLoad = true;
+                    _log("Fenster: Oberfläche geladen (WebView2 " + env.BrowserVersionString + ")");
+                }
+            };
             _web.Source = new Uri(_url);
         }
         catch (Exception e)  // z. B. WebView2-Laufzeit fehlt oder lässt sich nicht starten

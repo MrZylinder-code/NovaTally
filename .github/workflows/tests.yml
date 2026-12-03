@@ -101,10 +101,10 @@ jobs:
         shell: pwsh
         run: ./tools/tracker_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
 
-      - name: C#-App - eigenes Fenster, zweiter Start zeigt es
+      - name: C#-App - eigenes Fenster lädt die Oberfläche, zweiter Start zeigt es
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/window_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+        run: ./tools/window_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe -CheckLoaded
 
       - name: C#-App als Download bereitstellen
         if: runner.os == 'Windows'

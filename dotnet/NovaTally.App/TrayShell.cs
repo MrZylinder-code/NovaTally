@@ -111,7 +111,7 @@ internal sealed partial class TrayShell : IAppShell
         }
         if (_window is null || _window.IsDisposed)
         {
-            _window = new MainWindow(_c.Url, Path.Combine(_c.DataDir, "webview"), FirstHideHint, _c.RequestQuit, WebViewFailed);
+            _window = new MainWindow(_c.Url, Path.Combine(_c.DataDir, "webview"), FirstHideHint, _c.RequestQuit, WebViewFailed, _c.Log.Info);
         }
         _window.ShowAndActivate();
     }
