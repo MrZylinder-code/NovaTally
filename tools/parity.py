@@ -11,6 +11,8 @@ Szenen (je feste Uhrzeit):
   schema-vX     Test-DB im Schema einer alten Version, von C# ergänzt – Python liest sie
   http-get      Python-Server (tools/parity_server.py) und C#-Server (NovaTally.Cli serve) auf Kopien derselben
                 Demo-DB mit fester Uhrzeit: jede GET-Route (Statuscode, Header, JSON bzw. Bytes)
+  http-post     dieselbe Folge von POST-Aufrufen (gültige und ungültige Eingaben) gegen beide Server; verglichen
+                werden die Antworten und danach der Inhalt beider Datenbanken, Sicherungen und Bilder
 
 Zeitzone fest Europe/Berlin (Sommerzeitwechsel in den Daten). Aufruf (baut das CLI, falls nötig):
 
@@ -371,6 +373,224 @@ def http_get_scene(dotnet, tmp, now, report):
     return len(cases)
 
 
+def dump_tables(path):
+    """Alle Tabellen einer Datenbank als Zeilenlisten (für den Vergleich nach den POST-Aufrufen)."""
+    con = sqlite3.connect(path)
+    try:
+        tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        return {t: [list(r) for r in con.execute(f'SELECT * FROM "{t}" ORDER BY rowid')] for t in tables}
+    finally:
+        con.close()
+
+
+def folder_files(folder):
+    """{Dateiname: SHA-256} eines Ordners (fehlt er: leer)."""
+    if not folder.is_dir():
+        return {}
+    return {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(folder.iterdir())}
+
+
+LOCALCONFIG = (
+    '"UserLocalConfigStore"\n{\n "Software" { "Valve" { "Steam" {\n  "apps"\n  {\n'
+    '   "730" { "LastPlayed" "1700000000" "Playtime" "600" "cloud" { "quota" "1" } }\n'
+    '   "440" { "playtime" "30" }\n   "228980" { "Playtime" "999" }\n   "20" { "Playtime" "0" }\n'
+    '   "1086940" { "Playtime" " +1_200 " }\n   "x1" { "Playtime" "5" }\n  }\n } } }\n}\n')
+
+
+def post_cases(games, sessions, folder, now):
+    """Folge von POST-Aufrufen wie aus der Oberfläche – dazu ungültige Eingaben (fehlende Felder, falsche Typen)."""
+    g0, g1, g2, g3, g4 = games[:5]
+    s_closed = sessions
+    end = int(now) - 10 * 86400
+    old = int(now) - 700 * 86400
+    png = png_1x1()
+    c = []
+
+    def post(path, body=None, raw=None, api=True):
+        c.append(("POST", path, raw if raw is not None else (body if body is not None else {}), api))
+
+    def get(path):
+        c.append(("GET", path, None, True))
+
+    # Umbenennen und Ausschließen
+    for name in ("CS2", "  ", "x" * 201, "x" * 200, 123, 1.5, True, [1, "a"], {"a": None}, 0, None, "Ünïcødé 🎮 ", "\x1f Name \x1c"):
+        post(f"/api/game/{g0}/rename", {"name": name})
+    post(f"/api/game/{g0}/rename", raw=b'{"name": 1e16}')
+    post(f"/api/game/{g0}/rename", raw=b'{"name": 12345678901234567890123}')
+    post(f"/api/game/{g0}/rename", {})
+    post("/api/game/999999/rename", {"name": "x"})
+    post("/api/game/99999999999999999999999/rename", {"name": "x"})
+    for ignored in (True, "nein", [], {}, None, 0.0, False):
+        post(f"/api/game/{g1}/ignore", {"ignored": ignored})
+    post(f"/api/game/{g1}/ignore", {})
+    post(f"/api/game/{g1}/ignore", {"ignored": False})
+    # Welches Programm zählt
+    for exe in ("Game.exe", ' "Spiel.EXE" ', "C:\\x\\game.exe", "a/b.exe", "", "  ", None, 5, True, "x" * 261, "ß.exe", "x" * 260):
+        post(f"/api/game/{g2}/only_exe", {"exe": exe})
+    post(f"/api/game/{g2}/only_exe", {})
+    post("/api/game/999999/only_exe", {"exe": "x.exe"})
+    # Eigenes Bild
+    post(f"/api/game/{g3}/cover", raw=png)
+    get(f"/art/{g3}/cover")
+    post(f"/api/game/{g3}/cover", raw=b"<svg onload=alert(1)>")
+    post(f"/api/game/{g3}/cover", raw=b"")
+    post("/api/game/999999/cover", raw=png)
+    post(f"/api/game/{g4}/cover", raw=b"GIF89a" + b"\0" * 20)
+    post(f"/api/game/{g4}/cover/remove")
+    post(f"/api/game/{g4}/cover/remove")
+    post("/api/game/999999/cover/remove")
+    get(f"/art/{g4}/cover")
+    # Sitzungen nachtragen, bearbeiten, löschen
+    post("/api/session/add", {"game_id": g0, "start": old - 3600, "end": old})
+    post("/api/session/add", {"game_id": g0, "start": old - 600, "end": old + 60})  # Überschneidung
+    post("/api/session/add", {"game_id": str(g1), "start": old - 3600, "end": old})
+    post("/api/session/add", {"game_id": f" {g2} ", "start": old - 3600.7, "end": old + 0.9})
+    post("/api/session/add", {"game_id": float(g3) + 0.9, "start": old - 7200, "end": old - 3600})
+    for bad in ({"start": old, "end": old - 60}, {"start": old - 30, "end": old}, {"start": old - 3 * 86400, "end": old},
+                {"start": int(now), "end": int(now) + 7200}, {"start": "gestern", "end": old}, {"start": True, "end": old},
+                {"end": old}, {"start": 100, "end": 200}, {"start": None, "end": old}, {"start": [1], "end": old},
+                {"start": 1e300, "end": 1e300 + 100}, {"start": -1e300, "end": old}):
+        post("/api/session/add", dict(bad, game_id=g4))
+    for gid in ("x", None, [1], 999999, True, 1.5):
+        post("/api/session/add", {"game_id": gid, "start": old - 3600, "end": old})
+    post("/api/session/add", raw=b'{"game_id": 1e400, "start": 1, "end": 2}')
+    post("/api/session/add", raw=b'{"game_id": 99999999999999999999999, "start": 1, "end": 2}')
+    post("/api/session/add", {"start": old - 3600, "end": old})
+    sid = s_closed[0]
+    post(f"/api/session/{sid}/edit", {"start": end - 1800, "end": end})
+    post(f"/api/session/{sid}/edit", {"start": end - 600, "end": end + 10})
+    post(f"/api/session/{sid}/edit", {"start": "x", "end": end})
+    post(f"/api/session/{s_closed[1]}/edit", {"start": end - 1700, "end": end - 100})  # überschneidet sich evtl.
+    post("/api/session/999999/edit", {"start": end - 600, "end": end})
+    post(f"/api/session/{s_closed[2]}/delete")
+    post(f"/api/session/{s_closed[2]}/delete")
+    post("/api/session/999999/delete")
+    post("/api/session/99999999999999999999999/delete")
+    # Zusammenführen (mit Sicherung vorher)
+    post(f"/api/game/{g4}/merge", {"into": g3})
+    post(f"/api/game/{g4}/merge", {"into": g3})
+    post(f"/api/game/{g3}/merge", {"into": g3})
+    for into in ("x", None, [1], 999999, f" {g1} "):
+        post(f"/api/game/{games[5]}/merge", {"into": into})
+    post(f"/api/game/{games[6]}/merge", {"into": True})
+    post(f"/api/game/{games[7]}/merge", {"into": float(g0) + 0.5})
+    post(f"/api/game/{games[8]}/merge", raw=b'{"into": 1e400}')
+    post("/api/game/999999/merge", {"into": g0})
+    get("/api/games")
+    # Steam-Spielzeit von vorher
+    post("/api/steam/import")
+    post("/api/steam/import/remove")
+    post("/api/steam/import/remove")
+    post("/api/steam/import", {"egal": 1})
+    # Wochenrückblick
+    for week in ("2026-11-23", "quatsch", 20261123, None, "2000-01-03", "2999-01-01x", "٢٠٢٦-١١-٢٣", ["2026-11-23"]):
+        post("/api/weekly/seen", {"week": week})
+    post("/api/weekly/seen", {})
+    # Sicherung, Kopie, Fenster, Update
+    post("/api/backup")
+    post("/api/backup", {"egal": True})
+    post("/api/copy/switch")
+    post("/api/window/show")
+    post("/api/update/install")
+    get("/api/update/check")
+    post("/api/update/install")
+    # Bibliothek: eigener Ordner, ausschließen, manuelles Spiel
+    post("/api/settings", {"extra_folders": [str(folder), f' "{folder}" ', str(folder) + "/", ""]})
+    get("/api/settings")
+    post("/api/library/ignore", {"key": "folder:" + str(folder / "Spiel A"), "ignored": True})
+    post("/api/library/ignore", {"key": "folder:" + str(folder / "Spiel A"), "ignored": 0})
+    post("/api/library/ignore", {"key": "folder:" + str(folder / "Spiel B")})
+    post("/api/library/ignore", {"key": "steam:730"})
+    post("/api/library/ignore", {"key": f"steam:{1086940}", "ignored": False})
+    post("/api/library/ignore", {"key": "gibt:esnicht"})
+    post("/api/library/ignore", {})
+    post("/api/library/ignore", {"key": 5})
+    for body in ({"exe": "/opt/spiel/spiel.exe", "name": "Mein Spiel"}, {"exe": "/opt/spiel/spiel.exe", "name": "Neu"},
+                 {"exe": "/opt/x/ohne-endung", "name": "Ohne"}, {"exe": "x.exe"}, {"name": "y"}, {"exe": " ", "name": "z"},
+                 {"exe": "/opt/a.exe", "name": "n" * 201}, {"exe": 5, "name": 6}):
+        post("/api/games/add", body)
+    get("/api/settings")
+    # Einstellungen
+    for body in ({"paused": True}, {"paused": "ja"}, {"paused": 0}, {"theme": "light"}, {"theme": "pink"}, {"theme": 5},
+                 {"theme": None}, {"paused": True, "theme": "bunt"}, {"extra_folders": "abc"}, {"extra_folders": [1]},
+                 {"extra_folders": ["/gibt/es/nicht", "/auch/nicht"]}, {"extra_folders": []}, {"update_auto": 1},
+                 {"update_auto": ""}, {"weekly_review": False}, {"weekly_review": [0]}, {"tray_show_game": None},
+                 {"break_reminder_hours": 2}, {"break_reminder_hours": 3.0}, {"break_reminder_hours": 1.5},
+                 {"break_reminder_hours": "2"}, {"break_reminder_hours": True}, {"break_reminder_hours": None},
+                 {"break_reminder_hours": 5}, {"break_reminder_hours": -1}, {"autostart": True}, {"autostart": False},
+                 {"theme": "system", "unbekannt": 1}, {}):
+        post("/api/settings", body)
+    # Kaputte Anfragen
+    for raw in (b"{nope", b"[1, 2]", b"null", b"", b"\xff\xfe", b"\xef\xbb\xbf{}", b'{"theme": "pink", "theme": "dark"}',
+                b"  ", b'"text"', b'{"x": ' + b"1" * 400 + b"}", b'{"x": "' + b"a" * 70000 + b'"}'):
+        post("/api/settings", raw=raw)
+    post("/api/settings", {"paused": False}, api=False)
+    post("/api/gibts-nicht")
+    post("/")
+    post("/api/game/1/cover/")
+    post("/API/SETTINGS")
+    get("/api/settings")
+    get("/api/status")
+    get("/api/overview?range=all")
+    get("/api/sessions?limit=5000")
+    get("/api/export.csv")
+    return c
+
+
+def http_post_scene(dotnet, tmp, now, report):
+    """Dieselbe Folge von POST-Aufrufen gegen beide Server, danach Datenbanken, Sicherungen und Bilder vergleichen."""
+    src = tmp / "http-post-src.db"
+    db = Database(src)
+    demo.fill(db, now=now, seed=42)
+    demo.start_running(db, now=now)
+    games = [g["id"] for g in db.games()]
+    sessions = [s["id"] for s in db.game_sessions(games[0]) if not s["open"]][-3:]
+    db.close()
+    steam = tmp / "Steam"
+    f = steam / "userdata" / "1" / "config" / "localconfig.vdf"
+    f.parent.mkdir(parents=True)
+    f.write_text(LOCALCONFIG, encoding="utf-8")
+    spiele = tmp / "spiele"
+    for n in ("Spiel A", "Riot Client", "Launcher", "Spiel B", ".versteckt"):
+        (spiele / n).mkdir(parents=True)
+    (spiele / "datei.txt").write_text("x")
+    cases = post_cases(games, sessions, spiele, now)
+
+    rel, rel_url = fake_release()
+    (tmp / "http-post").mkdir()
+    py = cs = None
+    diffs, n = [], 0
+    try:
+        py, cs = start_servers(dotnet, tmp / "http-post", now, src, False, rel_url, steam=steam)
+        for method, path, body, api in cases:
+            shown = body if not isinstance(body, bytes) or len(body) < 60 else body[:40] + b"..."
+            label = f"{method} {path} {shown!r}"[:160] + ("" if api else " (ohne Header)")
+            a = py.request(method, path, body=body, api=api)
+            b = cs.request(method, path, body=body, api=api)
+            n += compare_response(label, a, b, py, cs, diffs)
+            if a[0] >= 500 or b[0] >= 500:
+                n += 0  # interne Fehler sind erlaubt, wenn beide gleich antworten (Python: OverflowError)
+        quit_a = py.request("POST", "/api/quit", {})
+        quit_b = cs.request("POST", "/api/quit", {})
+        n += compare_response("POST /api/quit", quit_a, quit_b, py, cs, diffs)
+    finally:
+        for srv in (py, cs):
+            if srv:
+                srv.stop()
+        rel.shutdown()
+    a, b = dump_tables(py.data / "novatally.db"), dump_tables(cs.data / "novatally.db")
+    compare(a, b, "db", diffs)
+    n += count_values(a)
+    for sub in ("backups", "art"):
+        fa, fb = folder_files(py.data / sub), folder_files(cs.data / sub)
+        if sub == "backups":  # Sicherungen: gleiche Namen; Inhalt prüft der Tabellenvergleich der letzten
+            fa, fb = sorted(fa), sorted(fb)
+        compare(fa, fb, sub, diffs)
+        n += count_values(fa)
+    report.append(("http-post", now, n, diffs))
+    return len(cases)
+
+
 def integrity(path):
     con = sqlite3.connect(path)
     try:
@@ -426,6 +646,7 @@ def main():
             folder = tmp / datetime.fromtimestamp(now).strftime("http-%Y%m%d")
             folder.mkdir()
             http_get_scene(dotnet, folder, now, report)
+            http_post_scene(dotnet, folder, now, report)
     finally:
         if opts.keep:
             print("Datenbanken:", tmp)

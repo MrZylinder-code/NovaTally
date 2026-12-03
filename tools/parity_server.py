@@ -62,7 +62,8 @@ def main():
         db.auto_exclude(f"steam:{appid}" for appid in library.STEAM_EXCLUDED_APPIDS)
         db.apply_only_exe_defaults()
         db.close_stale_sessions()
-        ctx.tracker_note = "ohne Tracker"
+        # ohne Tracker – derselbe Hinweis wie bei NovaTally.Cli serve (der Tracker kommt mit der Windows-App)
+        ctx.tracker_note = "Die Spielerkennung folgt mit der Windows-App (NovaTally 2.0)."
     db.set_setting("first_run_done", True)
     ctx.steam_path = args.steam
 
