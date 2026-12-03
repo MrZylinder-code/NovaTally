@@ -7,8 +7,8 @@ namespace NovaTally.Core;
 /// <summary>Auswertungen für die API (wie <c>novatally/stats.py</c>). Zeiten sind Unix-Sekunden, ausgewertet in
 /// lokaler Zeit. Sitzungen über Mitternacht (bzw. über Stundengrenzen) werden anteilig aufgeteilt.
 ///
-/// Die Ergebnisse sind JSON-Objekte mit denselben Schlüsseln (snake_case) und Werten wie in Python – der
-/// Paritätsvergleich (tools/parity.py) prüft das. Gerechnet wird wie dort mit Gleitkommazahlen; gerundet wird
+/// Die Ergebnisse sind JSON-Objekte mit denselben Schlüsseln (snake_case) und Werten wie in NovaTally 1.x (Python) –
+/// bis 2.0.0 hat ein Paritätsvergleich das geprüft. Gerechnet wird wie dort mit Gleitkommazahlen; gerundet wird
 /// wie Pythons <c>round()</c> (halbe zur geraden Zahl).</summary>
 public static partial class Stats
 {

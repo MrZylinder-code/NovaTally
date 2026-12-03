@@ -50,18 +50,6 @@ public sealed class ServerGetTests : IDisposable
     }
 
     [Fact]
-    public void Version_wie_python()
-    {
-        // C# meldet dieselbe Version wie novatally/__init__.py (Python bleibt für die Parität)
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "novatally", "__init__.py")))
-            dir = dir.Parent;
-        Assert.NotNull(dir);
-        var text = File.ReadAllText(Path.Combine(dir!.FullName, "novatally", "__init__.py"));
-        Assert.Contains($"__version__ = \"{AppInfo.Version}\"", text);
-    }
-
-    [Fact]
     public void Dateiversion_aus_AppInfo()
     {
         // Directory.Build.props liest AppInfo.Version – daraus Datei- und Produktversion der EXE (Installer, check_build.ps1)
@@ -105,9 +93,10 @@ public sealed class ServerGetTests : IDisposable
         }
         // dieselben Bytes wie im Repo (eingebettet, nicht kopiert)
         var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "novatally", "web")))
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "dotnet", "NovaTally.Server", "web")))
             root = root.Parent;
-        Assert.Equal(File.ReadAllBytes(Path.Combine(root!.FullName, "novatally", "web", "app.js")), _f.Req("/app.js", api: false).Body);
+        Assert.NotNull(root);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(root!.FullName, "dotnet", "NovaTally.Server", "web", "app.js")), _f.Req("/app.js", api: false).Body);
         foreach (var bad in new[] { "/../novatally/db.py", "/%2e%2e/novatally/db.py", "/APP.JS", "/nicht-da", "/web/app.js" })
         {
             var r = _f.Req(bad, api: false);
@@ -143,7 +132,7 @@ public sealed class ServerGetTests : IDisposable
             Assert.Equal(HttpStatusCode.NotFound, r.Status);
             Assert.Equal("Unbekannter Endpunkt", r.Json!["error"]!.GetValue<string>());
         }
-        // (Prozent-Kodierung im Pfad – /api/game/%31 – prüft tools/parity.py; HttpClient würde sie hier auflösen.)
+        // (Prozent-Kodierung im Pfad – /api/game/%31 – lässt sich hier nicht prüfen: HttpClient würde sie auflösen.)
         // Zahl zu groß für SQLite: wie Python ein interner Fehler
         var big = _f.Req("/api/game/99999999999999999999999");
         Assert.Equal(HttpStatusCode.InternalServerError, big.Status);

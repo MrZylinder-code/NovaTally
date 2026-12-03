@@ -186,7 +186,7 @@ dotnet/NovaTally.Core    Daten, Statistik, Bibliotheken, Tracker, Updater (platt
 dotnet/NovaTally.Server  lokaler Server (127.0.0.1:47815, JSON-API), Startablauf (AppHost)
 dotnet/NovaTally.App     NovaTally.exe: Tray, Fenster (WebView2), Prozesse, Autostart (WinForms)
 dotnet/NovaTally.Tests   Tests (xUnit, Linux und Windows)
-novatally/web/           Oberfläche (HTML/CSS/JS, eigene SVG-Diagramme) – in die App eingebettet
+dotnet/NovaTally.Server/web/  Oberfläche (HTML/CSS/JS, eigene SVG-Diagramme) – in die App eingebettet
 installer/NovaTally.iss  Installer (Inno Setup): Systemprüfung, Ordnerwahl, Autostart, WebView2, Update über 1.x
 tools/publish_app.ps1    Programmordner dist\NovaTally\ bauen; check_build.ps1 prüft ihn
 tools/build_installer.ps1  Installer und Web-Installer bauen; installer_test.ps1 / websetup_test.ps1 prüfen sie
@@ -197,8 +197,7 @@ Bauen und testen: `dotnet build dotnet/NovaTally.sln` und `dotnet test dotnet/No
 Ohne Tray/Fenster starten (auch unter Linux):
 `dotnet run --project dotnet/NovaTally.Cli -- serve --demo --headless`, dann <http://127.0.0.1:47815> öffnen.
 
-Der Python-Code von 1.x (`novatally/`, `NovaTally.pyw`, `tests/`) liegt vorerst noch im Repo, wird aber nicht mehr
-ausgeliefert: `tools/parity.py` vergleicht damit, ob C# für dieselbe Datenbank genau dieselben Ergebnisse liefert.
+NovaTally 1.x war in Python geschrieben; dieser Code steht noch in der Git-Historie (bis Tag `v1.7.0`).
 
 Sicherheit des lokalen Servers: Er lauscht nur auf `127.0.0.1`, prüft den `Host`-Header (Schutz gegen
 DNS-Rebinding), verlangt für alle `/api/*`-Aufrufe den Header `X-NovaTally: 1` (fremde Webseiten scheitern am

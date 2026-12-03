@@ -4,9 +4,8 @@ Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port, öffnet �
 Spieleliste, Spielseite, Sitzungen und Einstellungen und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
 Konsole und jeden Fehler im Browser-Log (z. B. CSP-Verstöße, fehlgeschlagene Anfragen). Optional Screenshots.
 
-    python3 tools/ui_check.py [--out <ordner>] [--no-build] [--python]
+    python3 tools/ui_check.py [--out <ordner>] [--no-build]
 
---python prüft stattdessen den Python-Server (NovaTally.pyw --demo --headless) – zum Vergleich.
 Braucht Chromium oder Chrome (CHROMIUM setzen, falls nicht im PATH). Nur Standardbibliothek; Exit-Code 1 bei Fehlern.
 """
 
@@ -25,9 +24,26 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
+CLI_PROJECT = ROOT / "dotnet" / "NovaTally.Cli" / "NovaTally.Cli.csproj"
+CLI_DLL = ROOT / "dotnet" / "NovaTally.Cli" / "bin" / "Release" / "net10.0" / "NovaTally.Cli.dll"
 
-from parity import CLI_DLL, build_cli, find_dotnet, free_port  # noqa: E402
+
+def find_dotnet():
+    for cand in (os.environ.get("DOTNET"), shutil.which("dotnet"), str(Path.home() / ".dotnet" / "dotnet")):
+        if cand and Path(cand).exists():
+            return cand
+    sys.exit("dotnet nicht gefunden (DOTNET setzen oder SDK in ~/.dotnet installieren)")
+
+
+def build_cli(dotnet):
+    subprocess.run([dotnet, "build", str(CLI_PROJECT), "-c", "Release", "-m:2", "-v", "q", "-nologo"], check=True,
+                   env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1"))
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 PAGES = [
     # (Name, Hash, Element, das fertig geladen sein muss)
@@ -163,14 +179,11 @@ class Cdp:
         Path(path).write_bytes(base64.b64decode(data))
 
 
-def start_app(python, port, tmp):
-    """NovaTally mit Demo-Daten starten (C# oder Python); wartet, bis /api/ping antwortet."""
+def start_app(port, tmp):
+    """NovaTally mit Demo-Daten starten; wartet, bis /api/ping antwortet."""
     env = dict(os.environ, TZ=os.environ.get("TZ", "Europe/Berlin"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                NOVATALLY_DATA=str(tmp / "daten"))  # eigener Datenordner: die echte Datenbank bleibt unberührt
-    if python:
-        cmd = [sys.executable, str(ROOT / "NovaTally.pyw"), "--demo", "--headless", "--port", str(port)]
-    else:
-        cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port)]
+    cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port)]
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-NovaTally": "1"})
     for _ in range(150):
@@ -196,9 +209,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--out", help="Ordner für Screenshots")
     p.add_argument("--no-build", action="store_true", help="CLI nicht neu bauen")
-    p.add_argument("--python", action="store_true", help="den Python-Server prüfen (Vergleich)")
     opts = p.parse_args()
-    if not opts.python and (not opts.no_build or not CLI_DLL.exists()):
+    if not opts.no_build or not CLI_DLL.exists():
         build_cli(find_dotnet())
     out = Path(opts.out) if opts.out else None
     if out:
@@ -207,7 +219,7 @@ def main():
     app = chrome = cdp = None
     try:
         port = free_port()
-        app = start_app(opts.python, port, tmp)
+        app = start_app(port, tmp)
         game = api(port, "games")[0]["id"]
         chrome = subprocess.Popen([find_chromium(), "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run",
                                    "--disable-extensions", "--remote-debugging-port=0", "--window-size=1440,1000",

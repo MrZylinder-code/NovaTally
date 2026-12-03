@@ -6,12 +6,10 @@
 #      der Autostart bleibt so, wie er in NovaTally eingestellt ist (beide Richtungen)
 #   4) deinstallieren - Spieldaten bleiben, der WebView2-Zwischenspeicher verschwindet
 #   5) Update ueber eine laufende Einzel-EXE-Installation ($OldVersion aus den GitHub-Releases, Pruefsumme geprueft)
-#   6) Update ueber einen laufenden Python-Programmordner 1.8.0 (-Py18Setup, in der CI aus dec7a26 gebaut), so wie
-#      1.8.0 den Installer startet
-#   5) und 6): danach laeuft die C#-Version mit derselben Datenbank und denselben Sitzungen, der Autostart zeigt auf
-#   {app}\NovaTally.exe, keine Python-Reste.
-# Aufruf:  pwsh tools/installer_test.ps1 [-OldVersion v1.7.0] [-Py18Setup <NovaTally-Setup.exe von 1.8.0>]
-param([string]$OldVersion = "v1.7.0", [string]$Py18Setup = "")
+#      danach laeuft die C#-Version mit derselben Datenbank und denselben Sitzungen, der Autostart zeigt auf
+#      {app}\NovaTally.exe, keine Reste der alten Version.
+# Aufruf:  pwsh tools/installer_test.ps1 [-OldVersion v1.7.0]
+param([string]$OldVersion = "v1.7.0")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -27,7 +25,6 @@ $webviewDir = Join-Path $env:APPDATA "NovaTally\webview"
 $headers = @{ "X-NovaTally" = "1" }
 $base = "http://127.0.0.1:47815"
 $version = & (Join-Path $PSScriptRoot "version.ps1")
-if ($Py18Setup) { $Py18Setup = (Resolve-Path $Py18Setup).Path }
 
 function Run-Setup([string]$file, [string[]]$setupArgs) {
   $log = Join-Path $tmp ("NovaTally-Setup-" + [guid]::NewGuid() + ".log")
@@ -243,31 +240,6 @@ try {
   Check (Test-Path "$env:NOVATALLY_DATA\novatally.db") "Datenbank auch nach dem Deinstallieren erhalten"
   Remove-Item -Recurse -Force $env:NOVATALLY_DATA -ErrorAction SilentlyContinue
 
-  # 6) Update ueber den Python-Programmordner 1.8.0 (laeuft, Autostart an), so wie 1.8.0 den Installer startet
-  if (-not $Py18Setup) {
-    Write-Host "Uebersprungen: Update ueber 1.8.0 (Python) - kein -Py18Setup angegeben"
-  } else {
-    $dir3 = Join-Path $tmp ("NovaTally-Py-" + [guid]::NewGuid())
-    Install $Py18Setup $dir3 @("/MERGETASKS=`"autostart,!desktopicon`"")
-    Check ((Test-Path "$dir3\NovaTally.exe") -and (Test-Path "$dir3\_internal" -PathType Container)) "1.8.0 als Python-Programmordner installiert (NovaTally.exe + _internal)"
-    New-Data
-    Start-Process -FilePath "$dir3\NovaTally.exe" -ArgumentList "--headless" | Out-Null
-    $ping = Wait-Ping 60
-    Check ($ping -and $ping.version -eq "1.8.0") "1.8.0 (Python) laeuft (Version $($ping.version))"
-    Add-TestSessions
-    $before = Sessions-Text
-    Check (($before -split "`n").Count -ge 3) "1.8.0 hat Testsitzungen gespeichert"
-    $updateArgs = Update-Args (Autostart-On)
-    Write-Host "Update-Aufruf wie in 1.8.0: $updateArgs"
-    Run-Setup $setup $updateArgs   # 1.8.0 laeuft noch - der Installer beendet es und startet danach die neue Version
-    Check-AfterUpgrade $dir3 $before "1.8.0 (Python)"
-    & "$dir3\NovaTally.exe" --quit | Out-Null
-    Stop-All
-    Uninstall $dir3
-    Check (@(Get-ChildItem $dir3 -Recurse -File -ErrorAction SilentlyContinue).Count -eq 0) "nach dem Update von 1.8.0 sauber deinstalliert"
-    Check (-not (Test-Path $uninstKey)) "Eintrag unter 'Apps & Features' entfernt"
-    Check (Test-Path "$env:NOVATALLY_DATA\novatally.db") "Datenbank auch nach dem Deinstallieren erhalten"
-  }
   Write-Host "Installer-Test bestanden."
 } finally {
   Stop-All

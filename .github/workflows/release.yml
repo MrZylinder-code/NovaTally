@@ -1,7 +1,7 @@
 name: Release
 
 # Neue Version veröffentlichen (NovaTally 2.x, C#):
-#   1. Version in dotnet/NovaTally.Core/AppInfo.cs und novatally/__init__.py erhöhen, Abschnitt in CHANGELOG.md ergänzen
+#   1. Version in dotnet/NovaTally.Core/AppInfo.cs erhöhen, Abschnitt in CHANGELOG.md ergänzen
 #   2. git tag v2.0.1 && git push origin v2.0.1
 # Gebaut wird dasselbe wie im Job „Windows-Setup bauen“ in tests.yml (gleiche Skripte unter tools/).
 on:
@@ -31,10 +31,8 @@ jobs:
         shell: pwsh
         run: |
           $code = ./tools/version.ps1
-          $py = python -c "import novatally; print(novatally.__version__)"
           $tag = "${{ github.ref_name }}".TrimStart("v")
           if ($code -ne $tag) { throw "Tag ${{ github.ref_name }} passt nicht zur Version $code in AppInfo.cs" }
-          if ($py -ne $code) { throw "novatally/__init__.py ($py) passt nicht zu AppInfo.cs ($code)" }
           Write-Host "Version $code"
 
       - name: Bauen

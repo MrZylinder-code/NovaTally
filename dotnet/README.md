@@ -1,18 +1,19 @@
-# NovaTally 2.0 (C#)
+# NovaTally (C#)
 
-Neuschreibung von NovaTally in C# (.NET 10). Ziel: dieselben Funktionen, dieselbe Oberfläche und **dieselben
-Daten** wie 1.x (Python) – aber als normale .NET-Anwendung statt PyInstaller-EXE. Seit 2.0.0 wird nur noch diese
-Version ausgeliefert; der Python-Code bleibt vorerst als Vergleichsmaßstab für die Parität im Repo.
+NovaTally ab 2.0 in C# (.NET 10): dieselben Funktionen, dieselbe Oberfläche und **dieselben Daten** wie 1.x (Python),
+aber als normale .NET-Anwendung statt PyInstaller-EXE. Bis 2.0.0 hat ein Paritätsvergleich (`tools/parity.py`, in der
+Git-Historie) nachgewiesen, dass C# für dieselbe Datenbank genau dieselben Ergebnisse liefert wie Python; die
+Python-Namen in den Beschreibungen unten (`db.py`, `stats.py` …) verweisen auf diesen Ursprung.
 
 ## Aufbau
 
 | Projekt | Inhalt |
 |---|---|
 | `NovaTally.Core` | plattformneutral, unter Linux testbar: `Config` (Datenordner, `NOVATALLY_DATA`, Übernahme von „Spielzeit“), `Data/Database` (Schema, Migrationen, alle Funktionen von `db.py`), `Stats` (`stats.py`), `Backup` (`backup.py`), `Demo` (`demo.py`), `LocalTime` (lokale Zeit wie Pythons `datetime`), `PyPath` (`norm_path`), `Library/GameLibrary` (`library.py`: Steam, Steam-Spielzeit, Epic, GOG, Ubisoft, GGG, installierte Programme, Spieleordner; Registry und Laufwerke austauschbar), `Art`/`IconFetcher` (`art.py`: Cover, Symbole, eigenes PNG), `ExeIcon` (Programmsymbol, nur Windows), `Updater` (`updater.py`: Release prüfen, Prüfsumme, Ausweichweg), `Py`/`PyJson`/`PyOsPath` (Python-Verhalten: `int()`, `str()`, `round()`, `json.dumps`, `os.path`), `Tracking/Tracker` (`tracker.py`, Prozessquelle und Uhr austauschbar) und `WindowsProcessSource` (`QueryFullProcessImageName`), `Desktop/TrayText`/`TrayModel`/`TrayIconArt`/`WindowCloseLogic` (`tray.py`, `window.py`: Tooltip, Pausen-Erinnerung, Symbol, Schließen), `Desktop/RunKeyAutostart` (`autostart.py`), `FileLog` (`novatally.log`) |
-| `NovaTally.Server` | der lokale Server (`server.py`): Kestrel nur auf 127.0.0.1, dieselben Routen, Statuscodes, Header und Fehlertexte; die Web-Oberfläche wird aus `novatally/web/` eingebettet (verlinkt, nicht kopiert). `ServerContext` mit Schnittstellen für Tracker, Prozesse, Autostart und Updates; `Instance` (Einzelinstanz, Fenster zeigen, beenden); `AppHost` (Startablauf wie `app.main`, Plattform und Tray/Fenster hinter `IAppPlatform`/`IAppShell`); `ReleaseUpdateService` (Update per Installer) |
+| `NovaTally.Server` | der lokale Server (`server.py`): Kestrel nur auf 127.0.0.1, dieselben Routen, Statuscodes, Header und Fehlertexte; die Web-Oberfläche (`web/`) wird eingebettet. `ServerContext` mit Schnittstellen für Tracker, Prozesse, Autostart und Updates; `Instance` (Einzelinstanz, Fenster zeigen, beenden); `AppHost` (Startablauf wie `app.main`, Plattform und Tray/Fenster hinter `IAppPlatform`/`IAppShell`); `ReleaseUpdateService` (Update per Installer) |
 | `NovaTally.App` | `NovaTally.exe` für Windows (`net10.0-windows`, WinForms): dünne Hülle um `AppHost` – `TrayShell` (Tray-Symbol, Menü, Hinweise), `MainWindow` (WebView2), `WindowsPlatform` (Registry, Prozesse, Starten, Browser). Baut auch unter Linux, läuft nur unter Windows |
 | `NovaTally.Tests` | xUnit, läuft unter Linux und Windows. `Fixtures/schema-*.db`: Datenbanken der Schema-Stände v1.0/v1.4/v1.6/v1.7, erzeugt mit `Fixtures/make_fixtures.py` aus dem `db.py` der jeweiligen Version. `ServerFixture` startet einen echten Server auf einem freien Port |
-| `NovaTally.Cli` | `serve` (Server wie `NovaTally.pyw --headless`, auch `--demo`) und Hilfswerkzeug für den Paritätsvergleich (`dump`, `demo`, `edit`, `migrate`, `library`, `tracker`) |
+| `NovaTally.Cli` | `serve`: Server und Oberfläche ohne Tray/Fenster/Tracker (auch `--demo`, `--headless`, `--port`) – zum Entwickeln unter Linux und für `tools/ui_check.py` |
 
 ## Windows-App (`NovaTally.exe`)
 
@@ -63,8 +64,7 @@ schließt der Tracker die laufenden Sitzungen. Ein Neustart (Update, Wechsel zur
   übrigen überschreibt Setup – ein abgebrochenes Update lässt die alte Version startfähig). Deinstallieren entfernt auch
   `%APPDATA%\NovaTally\webview`.
 - `tools/installer_test.ps1`: frisch, überinstallieren, stilles Update in beide Autostart-Richtungen, Deinstallation,
-  Update über eine laufende v1.7.0 (Setup aus dem Release, Prüfsumme) und über eine laufende 1.8.0 (Python, in der CI
-  aus `dec7a26` gebaut) – danach C#-Version, dieselben Sitzungen, Autostart auf `{app}\NovaTally.exe`, keine Reste.
+  Update über eine laufende v1.7.0 (Setup aus dem Release, Prüfsumme) – danach C#-Version, dieselben Sitzungen, Autostart auf `{app}\NovaTally.exe`, keine Reste.
 - `tools/release_assets.ps1` erzeugt `NovaTally-Setup.exe`, `NovaTally-WebSetup.exe`, `NovaTally-portable.zip` mit
   `.sha256` und den Release-Text; `release.yml` lädt genau diese hoch, der CI-Job „Windows-Setup bauen“ baut dasselbe
   (Artefakt `NovaTally-2.0-setup`). `tools/release_check.py` prüft die Workflows und mit dem Updater von v1.7.0, dass
@@ -111,52 +111,10 @@ SDK lokal in `~/.dotnet` (offizielles `dotnet-install.sh --channel 10.0 --instal
 Der Stop-Hook baut und testet zusätzlich, wenn sich etwas unter `dotnet/` geändert hat und `~/.dotnet/dotnet` existiert.
 Die CI (Job „.NET“ in `.github/workflows/tests.yml`) baut und testet unter Linux (TZ=Europe/Berlin) und Windows.
 
-## Parität mit Python
-
-```bash
-python3 tools/parity.py            # baut NovaTally.Cli (Release) und vergleicht
-python3 tools/parity.py --keep     # Datenbanken zum Nachsehen behalten
-```
-
-Für drei feste Zeitpunkte (kurz nach Sommerzeitbeginn, kurz nach Sommerzeitende, Anfang Dezember) und Zeitzone
-Europe/Berlin vergleicht das Skript das JSON von Python und C# für `overview` (alle Zeiträume und ein ungültiger),
-`games_list`, `game_detail` (jedes Spiel einschließlich zusammengeführter und eines fehlenden), `sessions_list`,
-`status_running`, `weekly_review`, `weekly_due`, Farbplätze, Sicherungen, „vorher gespielt“ und Einstellungen – auf
-
-1. der Demo-DB von Python (`demo.fill(seed=42)` + laufende Sitzung),
-2. derselben DB nach typischen Änderungen durch C# (zusammenführen, nachtragen über die Zeitumstellung, bearbeiten,
-   löschen, ausblenden, Sicherungen …) – Python muss sie lesen können,
-3. der Demo-DB von C# (eigener Zufall),
-4. jeder Fixture im alten Schema nach dem Ergänzen durch C#.
-
-Zahlen werden numerisch verglichen (Ganzzahl und Gleitkomma gleichwertig, Toleranz 1e-6). Da alle Werte Summen ganzer
-Sekunden sind, ist der Vergleich praktisch exakt. Die CI führt `parity.py` unter Linux aus.
-
-Dazu kommen vier Szenen mit beiden Servern, den Bibliotheks-Parsern bzw. dem Tracker:
-
-- **http-get** (je Zeitpunkt): Python-Server (`tools/parity_server.py`, mit fester Uhrzeit) und C#-Server
-  (`NovaTally.Cli serve --now …`) auf Kopien derselben Demo-DB; jede GET- und HEAD-Route einschließlich ungültiger
-  Parameter, Prozent-Kodierung, Sicherheitsprüfungen (Host, `X-NovaTally`), statischer Dateien, Bilder, CSV-Export und
-  Update-Prüfung gegen eine nachgebildete GitHub-API. Verglichen werden Statuscode, sicherheitsrelevante Header und
-  JSON bzw. Bytes.
-- **http-post** (je Zeitpunkt): dieselbe Folge von POST-Aufrufen gegen beide Server – gültige und ungültige
-  Eingaben (fehlende Felder, falsche Typen, zu große oder kaputte Anfragen), Umbenennen, Ausschließen, Zusammenführen,
-  Nachtragen, Bearbeiten, Löschen, Bilder, Steam-Import, Einstellungen, Bibliothek. Danach werden alle Tabellen beider
-  Datenbanken, die Namen der Sicherungen und die Bilddateien verglichen.
-- **library**: alle Parser (VDF, ACF, `libraryfolders.vdf`, Steam, Steam-Spielzeit, Epic, Unterordner, installierte
-  Programme, Gesamtscan, Zusammenfassung) auf dieselben Beispieldateien mit Grenzfällen (BOM, CRLF, Unicode,
-  kaputte Dateien, Symlinks …): `NovaTally.Cli library` gegen `novatally/library.py`.
-- **tracker** (je Zeitpunkt): dieselbe Folge von Prozess-Schnappschüssen und Zeitpunkten an `novatally.tracker.Tracker`
-  und `NovaTally.Cli tracker` – mit Hilfsprogrammen, ignorierten Programmen (Launcher, Crash-Handler, Anti-Cheat),
-  Unicode-Ordnern, Standby-Lücke, zu kurzer Sitzung, Pause, Ausblenden, manuellem Spiel (auch ohne lesbaren Pfad),
-  „nur dieses Programm“ (LoL-Vorgabe, eigene Wahl), Zusammenführen während des Spielens und offenen Sitzungen am Ende.
-  Danach werden alle Tabellen beider Datenbanken verglichen.
-
 ## Oberfläche im Browser
 
 ```bash
 python3 tools/ui_check.py [--out <ordner>]    # C#-Server mit Demo-Daten in headless Chromium
-python3 tools/ui_check.py --python            # zum Vergleich der Python-Server
 ```
 
 Öffnet Übersicht (mit Wochenrückblick), Spieleliste, Spielseite, Sitzungen und Einstellungen, schließt den

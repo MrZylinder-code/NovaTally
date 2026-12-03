@@ -5,11 +5,11 @@ using NovaTally.Server;
 
 namespace NovaTally.Cli;
 
-/// <summary><c>NovaTally.Cli serve [--demo] [--headless] [--port N]</c> – Server und Oberfläche wie <c>NovaTally.pyw</c>,
+/// <summary><c>NovaTally.Cli serve [--demo] [--headless] [--port N]</c> – Server und Oberfläche,
 /// ohne Tray, Fenster und Tracker (die kommen mit der Windows-App, Lauf 3). Ablauf wie <c>app.main</c>: Einzelinstanz
 /// prüfen, alte Daten übernehmen, Server starten (belegter Port = Sperre), Datenbank vorbereiten, Sicherung.
 ///
-/// Versteckte Optionen nur für Tests und <c>tools/parity.py</c>: <c>--now &lt;unix&gt;</c> (feste Uhrzeit),
+/// Versteckte Optionen nur für Tests: <c>--now &lt;unix&gt;</c> (feste Uhrzeit),
 /// <c>--release-api &lt;url&gt;</c> (Antwort der GitHub-API von woanders), <c>--steam &lt;ordner&gt;</c> (Steam-Ordner).</summary>
 internal static class ServeCommand
 {
