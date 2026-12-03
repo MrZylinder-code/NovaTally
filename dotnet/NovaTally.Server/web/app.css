@@ -308,6 +308,37 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .heat-legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .heat-legend .l { margin: 0 4px; }
 
+/* ---------------------------------------------------------------- Jahresrückblick */
+.yearly-teaser {
+  display: flex; align-items: center; gap: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-2) 18%, var(--card)), var(--card) 65%);
+}
+.yt-icon {
+  flex: none; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-weight: 800; font-size: 17px;
+}
+.yt-text { flex: 1; min-width: 0; }
+.yt-title { font-size: 18px; font-weight: 700; }
+.yearly-teaser .sub { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yearly-teaser .btn { flex: none; }
+.year-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 24px; align-items: center;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--card)), var(--card) 60%);
+}
+.year-total { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin: 4px 0; }
+.year-total small { font-size: 20px; font-weight: 600; color: var(--text-2); margin-left: 3px; }
+.year-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.year-kpis > div { background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.year-kpis .label, .year-kpis .hint { color: var(--muted); font-size: 12px; }
+.year-kpis .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.year-row { grid-template-columns: 16px 72px minmax(0, 1fr) auto; }
+.year-row .rank { color: var(--muted); font-size: 13px; text-align: center; }
+.year-new { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.year-new-item { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; }
+.year-new-item:hover { background: var(--card-2); }
+.year-new-item .name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.year-new-item .d { color: var(--muted); font-size: 12px; }
+
 /* ------------------------------------------------------------------ Spiele */
 .games-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .games-tools .input { width: 280px; }
@@ -329,6 +360,46 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .prior-card .d { color: var(--text-2); font-size: 13px; }
 .row-btns { display: flex; gap: 8px; flex: none; }
 .tile .swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+
+/* Status pro Spiel */
+.tile { position: relative; }
+.status-badge {
+  display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 650;
+  color: #fff; background: var(--st, var(--s-other)); white-space: nowrap;
+}
+.tile .status-badge { position: absolute; top: 8px; left: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.st-playing { --st: var(--s1); }
+.st-backlog { --st: var(--s7); }
+.st-paused { --st: var(--s4); }
+.st-finished { --st: var(--s3); }
+.st-dropped { --st: #6b6b75; }
+.status-filter { width: 210px; }
+.status-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.status-seg { flex-wrap: wrap; }
+.status-date { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
+.status-date .input { width: auto; }
+
+/* Ziele und Limits */
+.goal-list { display: flex; flex-direction: column; gap: 10px; }
+.goal-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 190px; gap: 14px; align-items: center; }
+.goal-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.goal-name b { font-weight: 600; }
+.goal-game { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; }
+.goal-game span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-game:hover span { text-decoration: underline; }
+.goal-kind { flex: none; color: var(--muted); font-size: 11.5px; border: 1px solid var(--border); border-radius: 99px; padding: 0 7px; }
+.goal-bar { height: 10px; border-radius: 6px; background: var(--card-2); overflow: hidden; }
+.goal-bar i { display: block; height: 100%; border-radius: 6px; background: var(--accent); min-width: 2px; }
+.goal-bar.lvl-ok i, .goal-bar.done i { background: var(--good); }
+.goal-bar.lvl-warn i { background: #e0a000; }
+.goal-bar.lvl-over i { background: var(--danger); }
+.goal-val { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.goal-check { width: 16px; height: 16px; fill: none; stroke: var(--good); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.goal-inputs { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.goal-inputs label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 13px; }
+.hours-in { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.hours-in .input { width: 80px; }
+.link { color: var(--accent); }
 
 /* Detail */
 .back { color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; font-weight: 550; }
@@ -468,12 +539,17 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
   .layout { grid-template-columns: 200px minmax(0, 1fr); }
 }
 @media (max-width: 980px) {
+  .year-hero { grid-template-columns: minmax(0, 1fr); }
   .weekly { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .weekly-top { grid-column: 1 / -1; padding-right: 0; }
   .grid-2, .settings { grid-template-columns: minmax(0, 1fr); }
   .sess-row { grid-template-columns: 54px minmax(0, 1fr) 100px 90px 68px; }
 }
 @media (max-width: 760px) {
+  .goal-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .goal-row .goal-bar { grid-column: 1 / -1; grid-row: 2; }
+  .year-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .yearly-teaser { flex-wrap: wrap; }
   .weekly { grid-template-columns: minmax(0, 1fr); }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: static; height: auto; flex-direction: row; align-items: center; flex-wrap: wrap; padding: 10px 12px; }
@@ -485,5 +561,5 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
   .kpis, .facts, .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sess-row { grid-template-columns: minmax(0, 1fr) 80px 64px; }
   .sess-row .cover, .sess-row .time { display: none; }
-  .games-tools .input { width: 100%; }
+  .games-tools .input, .games-tools .status-filter { width: 100%; }
 }

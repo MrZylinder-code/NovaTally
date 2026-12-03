@@ -120,9 +120,12 @@ public sealed class BreakReminder
 }
 
 /// <summary>Was das Tray-Symbol zeigt (wie die Klasse <c>tray.Tray</c> ohne pystray): Titel, Pause, Erinnerungen.</summary>
-public sealed class TrayModel(Database db, Func<double>? clock = null)
+public sealed class TrayModel(Database db, Func<double>? clock = null, LocalTime? tz = null)
 {
     private readonly Func<double> _clock = clock ?? Database.SystemClock;
+
+    /// <summary>Zeitzone für die Woche der Limits (Tests: Berlin; sonst die des Rechners).</summary>
+    public LocalTime? Tz { get; } = tz;
 
     public BreakReminder Reminder { get; } = new();
 
@@ -149,10 +152,13 @@ public sealed class TrayModel(Database db, Func<double>? clock = null)
     public (string Title, List<string> Notes) Tick(double? now = null)
     {
         double t = now ?? _clock();
+        GameStatuses.ApplyAuto(db, t);  // Backlog/Pausiert → „Spiele ich gerade“ (auch ohne geöffnete Oberfläche)
         var (paused, running) = State();
         var title = TrayText.TooltipText(running, paused, t, ShowGame);
         int hours = TrayText.BreakHours(db.GetSettingJson("break_reminder_hours", JsonValue.Create(0)));
-        return (title, Reminder.Check(running, hours, t));
+        var notes = Reminder.Check(running, hours, t);
+        notes.AddRange(Goals.TrayNotes(db, t, Tz));  // Wochenlimits (Standard aus)
+        return (title, notes);
     }
 
     /// <summary>Erstes Verstecken des Fensters: Hinweistext (nur einmal überhaupt, gemerkt in <c>hide_hint_shown</c>) oder null.</summary>

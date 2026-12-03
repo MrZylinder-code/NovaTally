@@ -50,6 +50,22 @@ public sealed class Database : IDisposable
         );
         """;
 
+    /// <summary>Tabellen ab 2.1 – nur ergänzt, nichts an den alten geändert: NovaTally 2.0 (und 1.x) öffnet eine so
+    /// erweiterte Datei weiter und übersieht die neuen Tabellen einfach.</summary>
+    public const string SchemaV21 = """
+        CREATE TABLE IF NOT EXISTS game_status (
+            game_id  INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            status   TEXT NOT NULL,           -- playing, finished, paused, dropped, backlog (siehe GameStatuses)
+            finished TEXT,                    -- durchgespielt am (JJJJ-MM-TT), nur bei 'finished'
+            changed  INTEGER NOT NULL         -- wann gesetzt
+        );
+        CREATE TABLE IF NOT EXISTS game_goals (
+            game_id      INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            weekly_limit INTEGER,             -- Sekunden pro Woche (Mo–So), NULL: kein Limit
+            weekly_goal  INTEGER              -- Sekunden pro Woche, NULL: kein Ziel
+        );
+        """;
+
     /// <summary>Spiele, bei denen von Haus aus nur ein bestimmtes Programm zählt (Name in Kleinbuchstaben → EXE).
     /// League of Legends: Der Client (LeagueClient*.exe) liegt im Spielordner – gezählt wird nur das Match.</summary>
     public static readonly IReadOnlyDictionary<string, string> DefaultOnlyExe = new Dictionary<string, string>
@@ -82,7 +98,9 @@ public sealed class Database : IDisposable
             Execute("PRAGMA synchronous=NORMAL");
             Execute("PRAGMA foreign_keys=ON");
             Execute(Schema);
+            Execute(SchemaV21);
             Migrate();
+            RepairMergedExtras();
         }
     }
 
@@ -109,6 +127,30 @@ public sealed class Database : IDisposable
             // Zusammengeführt: Die Sitzungen gehören jetzt diesem Spiel; der Eintrag bleibt nur, damit der
             // Tracker das Programm wiedererkennt und dem Ziel zuordnet.
             Execute("ALTER TABLE games ADD COLUMN merged_into INTEGER");
+    }
+
+    /// <summary>NovaTally 2.0 kennt Status und Ziele nicht und lässt sie beim Zusammenführen am alten Eintrag
+    /// hängen. Beim Öffnen wandern sie nach derselben Regel wie in <see cref="MergeGames"/> zum Ziel.</summary>
+    private void RepairMergedExtras()
+    {
+        const string merged = "SELECT id FROM games WHERE merged_into IS NOT NULL AND merged_into <> 0";
+        if (Scalar($"SELECT (SELECT COUNT(*) FROM game_status WHERE game_id IN ({merged})) + " +
+                   $"(SELECT COUNT(*) FROM game_goals WHERE game_id IN ({merged}))") == 0)
+            return;
+        InTransaction(() =>
+        {
+            Execute("INSERT INTO game_status(game_id, status, finished, changed) " +
+                    "SELECT g.merged_into, s.status, s.finished, s.changed FROM game_status s JOIN games g ON g.id = s.game_id " +
+                    "WHERE g.merged_into IS NOT NULL AND g.merged_into <> 0 ORDER BY s.changed DESC ON CONFLICT(game_id) DO NOTHING");
+            Execute($"DELETE FROM game_status WHERE game_id IN ({merged})");
+            Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) " +
+                    "SELECT g.merged_into, x.weekly_limit, x.weekly_goal FROM game_goals x JOIN games g ON g.id = x.game_id " +
+                    "WHERE g.merged_into IS NOT NULL AND g.merged_into <> 0 " +
+                    "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
+                    "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)");
+            Execute($"DELETE FROM game_goals WHERE game_id IN ({merged})");
+            return 0;
+        });
     }
 
     // ------------------------------------------------------------------ intern
@@ -512,6 +554,17 @@ public sealed class Database : IDisposable
                         "ON CONFLICT(game_id, exe) DO UPDATE SET last_seen=MAX(COALESCE(last_seen, 0), " +
                         "COALESCE(excluded.last_seen, 0))", targetId, sourceId);
                 Execute("DELETE FROM game_exes WHERE game_id=?", sourceId);
+                // Status: Der des Ziels bleibt; hat das Ziel keinen, übernimmt es den der Quelle
+                Execute("INSERT INTO game_status(game_id, status, finished, changed) " +
+                        "SELECT ?, status, finished, changed FROM game_status WHERE game_id=? " +
+                        "ON CONFLICT(game_id) DO NOTHING", targetId, sourceId);
+                Execute("DELETE FROM game_status WHERE game_id=?", sourceId);
+                // Ziele/Limits: je Wert der des Ziels, fehlt er, der der Quelle
+                Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) " +
+                        "SELECT ?, weekly_limit, weekly_goal FROM game_goals WHERE game_id=? " +
+                        "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
+                        "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)", targetId, sourceId);
+                Execute("DELETE FROM game_goals WHERE game_id=?", sourceId);
                 UnionOverlapsCore(targetId);
                 // Was schon auf source zeigte, zeigt jetzt direkt auf target (keine Ketten)
                 Execute("UPDATE games SET merged_into=? WHERE merged_into=?", targetId, sourceId);
@@ -559,6 +612,63 @@ public sealed class Database : IDisposable
             else if (cur is null || r.End >= cur.End)
                 cur = r;
         }
+    }
+
+    // ----------------------------------------------------------------- status
+    public GameStatusInfo? GetStatus(long gameId) =>
+        One("SELECT status, finished FROM game_status WHERE game_id=?",
+            r => new GameStatusInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1)), gameId);
+
+    /// <summary>{game_id: Status} aller Spiele mit Status.</summary>
+    public Dictionary<long, GameStatusInfo> AllStatuses() =>
+        All("SELECT game_id, status, finished FROM game_status",
+            r => (r.GetInt64(0), new GameStatusInfo(r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2))))
+            .ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Laufende Spiele (nicht ausgeschlossen) mit Status: (game_id, Status, wann gesetzt, Beginn der ältesten
+    /// laufenden Sitzung) – für <see cref="GameStatuses.ApplyAuto"/>.</summary>
+    public List<(long GameId, string Status, long Changed, long SessionStart)> RunningWithStatus() => All(
+        "SELECT st.game_id, st.status, st.changed, MIN(s.start) FROM game_status st " +
+        "JOIN sessions s ON s.game_id = st.game_id AND s.open=1 JOIN games g ON g.id = st.game_id " +
+        "WHERE g.ignored=0 GROUP BY st.game_id, st.status, st.changed ORDER BY st.game_id",
+        r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3)));
+
+    /// <summary>Status setzen (null: keiner). Das Datum gilt nur für „durchgespielt“.</summary>
+    /// <exception cref="ArgumentException">Unbekannter Status.</exception>
+    public void SetStatus(long gameId, string? status, string? finished, double now)
+    {
+        if (status is null)
+        {
+            Execute("DELETE FROM game_status WHERE game_id=?", gameId);
+            return;
+        }
+        if (!GameStatuses.IsValid(status))
+            throw new ArgumentException("Unbekannter Status: " + status, nameof(status));
+        Execute("INSERT INTO game_status(game_id, status, finished, changed) VALUES(?,?,?,?) " +
+                "ON CONFLICT(game_id) DO UPDATE SET status=excluded.status, finished=excluded.finished, changed=excluded.changed",
+                gameId, status, status == GameStatuses.Finished ? finished : null, (long)now);
+    }
+
+    // ----------------------------------------------------------- Ziele/Limits
+    public GameGoals? GetGoals(long gameId) =>
+        One("SELECT weekly_limit, weekly_goal FROM game_goals WHERE game_id=?",
+            r => new GameGoals(r.IsDBNull(0) ? null : r.GetInt64(0), r.IsDBNull(1) ? null : r.GetInt64(1)), gameId);
+
+    /// <summary>{game_id: Ziele} aller Spiele mit Limit oder Ziel.</summary>
+    public Dictionary<long, GameGoals> AllGoals() =>
+        All("SELECT game_id, weekly_limit, weekly_goal FROM game_goals",
+            r => (r.GetInt64(0), new GameGoals(r.IsDBNull(1) ? null : r.GetInt64(1), r.IsDBNull(2) ? null : r.GetInt64(2))))
+            .ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Wochenlimit und -ziel (Sekunden) setzen; beide null: Eintrag weg.</summary>
+    public void SetGoals(long gameId, long? weeklyLimit, long? weeklyGoal)
+    {
+        if (weeklyLimit is null && weeklyGoal is null)
+            Execute("DELETE FROM game_goals WHERE game_id=?", gameId);
+        else
+            Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) VALUES(?,?,?) " +
+                    "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=excluded.weekly_limit, weekly_goal=excluded.weekly_goal",
+                    gameId, weeklyLimit, weeklyGoal);
     }
 
     // --------------------------------------------------------------- sessions
@@ -756,6 +866,11 @@ public sealed class Database : IDisposable
             sql += " WHERE g.ignored=0";
         return All(sql + " ORDER BY s.start", ReadSessionInfo);
     }
+
+    /// <summary>Sitzungen (nicht ausgeschlossen), die nach <paramref name="since"/> enden oder noch laufen.</summary>
+    public List<SessionInfo> SessionsSince(double since) => All(
+        $"SELECT {SessionInfoColumns} FROM sessions s JOIN games g ON g.id = s.game_id WHERE g.ignored=0 " +
+        "AND (s.end > ? OR s.open=1) ORDER BY s.start", ReadSessionInfo, (long)Math.Floor(since));
 
     public List<SessionInfo> RecentSessions(int limit = 300) => All(
         $"SELECT {SessionInfoColumns} FROM sessions s JOIN games g ON g.id = s.game_id WHERE g.ignored=0 " +

@@ -256,6 +256,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             return Json(new JsonObject { ["app"] = Config.AppName, ["version"] = AppInfo.Version });
         if (path == "/api/status")
         {
+            GameStatuses.ApplyAuto(Db, now);  // Backlog/Pausiert → „Spiele ich gerade“, sobald es läuft (abschaltbar)
             var (running, last) = Stats.StatusRunning(Db, now);
             var info = ctx.UpdateInfo;
             return Json(new JsonObject
@@ -287,6 +288,14 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             review["due"] = Stats.WeeklyDue(review, Db.GetSettingJson("last_weekly_seen"), enabled);
             return Json(review);
         }
+        if (path == "/api/goals")
+        {
+            var goals = Goals.WeeklyGoals(Db, now, ctx.Tz);
+            goals["notify"] = SettingTrue(Goals.NotifySetting, false);
+            return Json(goals);
+        }
+        if (path == "/api/yearly")
+            return Json(Yearly(query.GetValueOrDefault("year")?[0], now));
         var m = GameRoute().Match(path);
         if (m.Success)
             return Json(Stats.GameDetail(Db, Id(m.Groups[1].Value), now, ctx.Tz) ?? throw new ApiError(404, "Spiel nicht gefunden"));
@@ -317,6 +326,25 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             return Json(PublicUpdate(info));
         }
         throw new ApiError(404, "Unbekannter Endpunkt");
+    }
+
+    /// <summary>Jahresrückblick: ohne Jahr das passende (<see cref="Stats.DefaultYear"/>), sonst 2000 bis heute.</summary>
+    private JsonObject Yearly(string? raw, double now)
+    {
+        var today = ctx.Tz.DateOf(now);
+        var years = Stats.YearsWithData(Db, now, ctx.Tz);
+        int year;
+        if (raw is null)
+            year = Stats.DefaultYear(today, years);
+        else if (!YearPattern().IsMatch(raw) || (year = int.Parse(raw, CultureInfo.InvariantCulture)) < 2000 || year > today.Year)
+            throw new ApiError(400, "Jahr (JJJJ) zwischen 2000 und heute erwartet");
+        var review = Stats.YearlyReview(Db, year, now, ctx.Tz);
+        bool enabled = SettingTrue("yearly_review", true);
+        review["enabled"] = enabled;
+        review["due"] = Stats.YearlyDue(review, Db.GetSettingJson("last_yearly_seen"), today, enabled);
+        review["window"] = Stats.YearlyWindow(today);
+        review["years"] = new JsonArray(years.Select(y => (JsonNode?)y).ToArray());
+        return review;
     }
 
     private static JsonObject PublicUpdate(JsonObject info)
@@ -397,6 +425,10 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             ["steam_import"] = PriorJson(Db.PriorInfo("steam"), !ctx.Demo),
             ["tray_show_game"] = SettingTrue("tray_show_game", true),
             ["weekly_review"] = SettingTrue("weekly_review", true),
+            ["yearly_review"] = SettingTrue("yearly_review", true),
+            ["status_auto"] = SettingTrue(GameStatuses.AutoSetting, true),
+            ["weekly_limit_total"] = Goals.Seconds(Db.GetSettingJson(Goals.TotalLimitSetting)),
+            ["limit_notify"] = SettingTrue(Goals.NotifySetting, false),
             ["break_reminder_hours"] = Core.Desktop.TrayText.BreakHours(Db.GetSettingJson("break_reminder_hours", 0)),
             ["backup"] = BackupInfoJson(),
             ["update_mode"] = ctx.Updates.Mode(),
@@ -538,6 +570,12 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             var lower = (exe ?? "").ToLowerInvariant();
             return Json(Ok(("only_exe", lower.Length > 0 ? lower : null)));
         }
+        m = StatusRoute().Match(path);
+        if (m.Success)
+            return Json(PostStatus(Id(m.Groups[1].Value), body));
+        m = GoalsRoute().Match(path);
+        if (m.Success)
+            return Json(PostGoals(Id(m.Groups[1].Value), body));
         m = CoverRemoveRoute().Match(path);
         if (m.Success)
         {
@@ -636,6 +674,22 @@ internal sealed partial class Handler(ServerContext ctx, int port)
                     Db.SetSetting("last_weekly_seen", JsonValue.Create(w));
                 return Json(Ok());
             }
+            case "/api/yearly/seen":
+            {
+                // ohne Jahr: das Jahr im Zeitfenster (sonst das, das die Ansicht ohne Angabe zeigt)
+                var today = ctx.Tz.DateOf(ctx.Now());
+                object? raw = body.Get("year");
+                int year;
+                if (raw is null)
+                    year = Stats.YearlyWindow(today) ?? Stats.DefaultYear(today, Stats.YearsWithData(Db, ctx.Now(), ctx.Tz));
+                else if (raw is BigInteger b && b >= 2000 && b <= today.Year)
+                    year = (int)b;
+                else
+                    throw new ApiError(400, "Jahr (JJJJ) zwischen 2000 und heute erwartet");
+                if (Stats.SeenYear(Db.GetSettingJson("last_yearly_seen")) is not int seen || year > seen)  // nie zurückdrehen
+                    Db.SetSetting("last_yearly_seen", JsonValue.Create(year));
+                return Json(Ok());
+            }
             case "/api/backup":
             {
                 string where;
@@ -708,6 +762,63 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         throw new ApiError(404, "Unbekannter Endpunkt");
     }
 
+    /// <summary>Status setzen: <c>{"status": "finished", "finished": "2026-11-30"}</c>; null/"" löscht ihn.
+    /// Ohne Datum gilt „durchgespielt“ ab heute. Zusammengeführte Spiele setzen den Status ihres Ziels.</summary>
+    private JsonObject PostStatus(long gid, PyDict body)
+    {
+        var game = Db.Resolve(gid) ?? throw new ApiError(404, "Spiel nicht gefunden");
+        var raw = body.Get("status");
+        string? status;
+        if (raw is null || raw is "")
+            status = null;
+        else if (raw is string str && GameStatuses.IsValid(str))
+            status = str;
+        else
+            throw new ApiError(400, "Unbekannter Status");
+        var today = ctx.Tz.DateOf(ctx.Now());
+        string? finished = null;
+        if (status == GameStatuses.Finished)
+        {
+            var date = body.Get("finished");
+            if (date is null || date is "")
+                finished = LocalTime.Iso(today);
+            else if (date is string ds && GameStatuses.ValidFinishedDate(ds, today))
+                finished = ds;
+            else
+                throw new ApiError(400, "Bitte ein gültiges Datum (nicht in der Zukunft) angeben");
+        }
+        Db.SetStatus(game.Id, status, finished, ctx.Now());
+        return Ok(("id", game.Id), ("status", status), ("finished", finished));
+    }
+
+    /// <summary>Wert für ein Limit/Ziel in Sekunden: null oder 0 = aus, sonst 1 Minute bis eine Woche.</summary>
+    private static long? GoalSeconds(object? v, string what)
+    {
+        double? x = v switch
+        {
+            null => 0,
+            bool => null,
+            BigInteger b => b >= 0 && b <= Goals.MaxSeconds ? (double)b : null,
+            double d when double.IsFinite(d) => d,
+            _ => null,
+        };
+        if (x is not double val || val < 0 || val > Goals.MaxSeconds || (val > 0 && val < 60))
+            throw new ApiError(400, $"{what}: aus oder 1 Minute bis 168 Stunden");
+        return val == 0 ? null : (long)Math.Round(val);
+    }
+
+    /// <summary>Wochenlimit/-ziel eines Spiels: <c>{"weekly_limit": 10800, "weekly_goal": null}</c> – nur die
+    /// angegebenen Werte ändern sich. Zusammengeführte Spiele setzen die Werte ihres Ziels.</summary>
+    private JsonObject PostGoals(long gid, PyDict body)
+    {
+        var game = Db.Resolve(gid) ?? throw new ApiError(404, "Spiel nicht gefunden");
+        var cur = Db.GetGoals(game.Id);
+        long? limit = body.ContainsKey("weekly_limit") ? GoalSeconds(body["weekly_limit"], "Wochenlimit") : cur?.Limit;
+        long? goal = body.ContainsKey("weekly_goal") ? GoalSeconds(body["weekly_goal"], "Wochenziel") : cur?.Goal;
+        Db.SetGoals(game.Id, limit, goal);
+        return Ok(("id", game.Id), ("weekly_limit", limit), ("weekly_goal", goal));
+    }
+
     private Reply UpdateInstall()
     {
         if (ctx.Demo)
@@ -771,6 +882,17 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             Db.SetSetting("update_auto", JsonValue.Create(Py.Truthy(body["update_auto"])));
         if (body.ContainsKey("weekly_review"))
             Db.SetSetting("weekly_review", JsonValue.Create(Py.Truthy(body["weekly_review"])));
+        if (body.ContainsKey(Goals.TotalLimitSetting))
+        {
+            var limit = GoalSeconds(body[Goals.TotalLimitSetting], "Wochenlimit");
+            Db.SetSetting(Goals.TotalLimitSetting, limit is long l ? JsonValue.Create(l) : JsonValue.Create(0));
+        }
+        if (body.ContainsKey(Goals.NotifySetting))
+            Db.SetSetting(Goals.NotifySetting, JsonValue.Create(Py.Truthy(body[Goals.NotifySetting])));
+        if (body.ContainsKey(GameStatuses.AutoSetting))
+            Db.SetSetting(GameStatuses.AutoSetting, JsonValue.Create(Py.Truthy(body[GameStatuses.AutoSetting])));
+        if (body.ContainsKey("yearly_review"))
+            Db.SetSetting("yearly_review", JsonValue.Create(Py.Truthy(body["yearly_review"])));
         if (body.ContainsKey("tray_show_game"))
         {
             Db.SetSetting("tray_show_game", JsonValue.Create(Py.Truthy(body["tray_show_game"])));
@@ -815,6 +937,12 @@ internal sealed partial class Handler(ServerContext ctx, int port)
     [GeneratedRegex(@"^/api/game/([0-9]+)/only_exe\z")]
     private static partial Regex OnlyExeRoute();
 
+    [GeneratedRegex(@"^/api/game/([0-9]+)/goals\z")]
+    private static partial Regex GoalsRoute();
+
+    [GeneratedRegex(@"^/api/game/([0-9]+)/status\z")]
+    private static partial Regex StatusRoute();
+
     [GeneratedRegex(@"^/api/game/([0-9]+)/cover/remove\z")]
     private static partial Regex CoverRemoveRoute();
 
@@ -829,6 +957,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}\z")]
     private static partial Regex WeekPattern();
+
+    [GeneratedRegex(@"^[0-9]{4}\z")]
+    private static partial Regex YearPattern();
 
     internal static string AssemblyName => Assembly.GetExecutingAssembly().GetName().Name ?? "";
 }

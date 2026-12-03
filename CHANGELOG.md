@@ -3,6 +3,28 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.1.0
+
+Drei Komfort-Funktionen – alle optional; ohne eigene Einstellungen verhält sich NovaTally wie 2.0.0.
+
+- **Jahresrückblick „Dein Spielejahr“**: Gesamtzeit mit Vergleich zum Vorjahr, Top 5, das meistgespielte Spiel je
+  Monat als Diagramm, längste Sitzung und Serie, aktivster Monat und Wochentag, neu entdeckte Spiele. Im Dezember
+  (und im Januar für das Vorjahr) erscheint einmal ein Hinweis in der Übersicht; danach jederzeit über
+  *Übersicht → Jahresrückblick* oder den Verlauf, auch für frühere Jahre. **Als Bild speichern** lädt den Rückblick
+  als PNG herunter. Abschaltbar unter *Einstellungen → Allgemein*. Sitzungen über Silvester werden aufgeteilt.
+- **Status pro Spiel**: Spiele ich gerade, Backlog, Pausiert, Durchgespielt (mit Datum) oder Abgebrochen – gesetzt
+  auf der Spielseite, als Plakette auf der Kachel und als Filter in der Spieleliste. Startest du ein Spiel aus dem
+  Backlog oder ein pausiertes, wird es automatisch zu „Spiele ich gerade“ (abschaltbar). Beim Zusammenführen bleibt
+  der Status des Ziels; hat es keinen, übernimmt es den des anderen Spiels.
+- **Ziele und Limits pro Woche** (Montag bis Sonntag): ein Wochenlimit für alle Spiele (*Einstellungen*), dazu
+  Wochenlimit und Wochenziel pro Spiel (Spielseite). Die Übersicht zeigt den Stand als Balken – grün, ab 80 % gelb,
+  über dem Limit rot; ein erreichtes Ziel bekommt einen Haken. Auf Wunsch (Standard aus) meldet das Tray-Symbol
+  einmal pro Woche bei 80 % und einmal beim Überschreiten eines Limits.
+
+Die Datenbank bekommt zwei neue Tabellen (`game_status`, `game_goals`), die alten bleiben unverändert: NovaTally
+2.0.0 öffnet eine von 2.1 benutzte Datei weiter. Führt 2.0.0 Spiele zusammen, holt 2.1 deren Status und Ziele beim
+nächsten Start zum Ziel. Der CSV-Export bleibt, wie er ist.
+
 ## 2.0.0
 
 **NovaTally 2.0 ist eine Neuschreibung in C# (.NET 10).** Für dich bleibt alles wie gewohnt: gleiche Oberfläche,

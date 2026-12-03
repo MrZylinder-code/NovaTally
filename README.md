@@ -59,16 +59,20 @@ Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Win
 
 | Ansicht | Inhalt |
 |---|---|
-| **Übersicht** | Wochenrückblick auf die Vorwoche (einmal pro Woche), „Jetzt im Spiel“ mit Live-Timer, Heute/Woche/Monat/Gesamt, Serien, Verlauf (7 T / 30 T / 90 T / 1 J / Gesamt), Top-Spiele, „Wann spielst du?“, Aktivitäts-Kalender |
-| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild), Suche und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Monatsverlauf und allen Sitzungen (einzeln löschbar). Nach einer Übernahme aus Steam steht dort auch die Spielzeit von vor NovaTally. Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
+| **Übersicht** | Wochenrückblick auf die Vorwoche (einmal pro Woche), im Dezember/Januar ein Hinweis auf den Jahresrückblick, „Jetzt im Spiel“ mit Live-Timer, Heute/Woche/Monat/Gesamt, Ziele und Limits der laufenden Woche (falls eingestellt), Serien, Verlauf (7 T / 30 T / 90 T / 1 J / Gesamt), Top-Spiele, „Wann spielst du?“, Aktivitäts-Kalender |
+| **Jahresrückblick** | „Dein Spielejahr“ (Knopf *Jahresrückblick* in Übersicht und Verlauf): Gesamtzeit und Vergleich zum Vorjahr, Top 5, meistgespieltes Spiel je Monat, längste Sitzung und Serie, aktivster Monat und Wochentag, neu entdeckte Spiele; frühere Jahre wählbar; *Als Bild speichern* lädt ihn als PNG herunter |
+| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild) und Status-Plakette, Suche, Filter nach Status und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Status (Spiele ich gerade, Backlog, Pausiert, Durchgespielt mit Datum, Abgebrochen), Wochenlimit und Wochenziel, Monatsverlauf und allen Sitzungen (einzeln löschbar). Nach einer Übernahme aus Steam steht dort auch die Spielzeit von vor NovaTally. Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
 | **Verlauf** | Alle Sitzungen nach Tagen mit Tagessumme; jede Sitzung lässt sich bearbeiten oder löschen |
-| **Einstellungen** | Autostart, Pause, Spiel im Tray-Symbol, Pausen-Erinnerung, Wochenrückblick, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Steam-Spielzeit von vorher, Sicherungen, Datenordner, erkannte Bibliotheken |
+| **Einstellungen** | Autostart, Pause, Spiel im Tray-Symbol, Pausen-Erinnerung, Wochenrückblick, Jahresrückblick, Status automatisch anpassen, Wochenlimit für alle Spiele und Tray-Hinweis bei Limits, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Steam-Spielzeit von vorher, Sicherungen, Datenordner, erkannte Bibliotheken |
 
 - **NovaTally hat ein eigenes Fenster.** Schließen (X) versteckt es nur, das Tracking läuft im Tray weiter.
   Doppelklick auf das Tray-Symbol (oder ein erneuter Start der App) holt dasselbe Fenster wieder nach vorne –
   es gibt immer nur eins.
 - **Beenden**: Rechtsklick auf das Tray-Symbol → *Beenden*. Dort lässt sich das Tracking auch pausieren.
 - Fährst du mit der Maus über das Tray-Symbol, zeigt es das laufende Spiel und wie lange es schon läuft.
+- **Ziele und Limits** gelten pro Woche (Montag bis Sonntag). Ein Limit ist eine Obergrenze (grün, ab 80 % gelb,
+  darüber rot), ein Ziel Zeit, die du dir vornimmst (Haken, sobald erreicht). Den Tray-Hinweis bei 80 % und beim
+  Überschreiten schaltest du unter *Einstellungen → Ziele und Limits* ein; er kommt pro Woche und Limit nur einmal.
 - Alle Diagramme zeigen beim Darüberfahren mit der Maus die genauen Werte.
 
 ## FAQ
