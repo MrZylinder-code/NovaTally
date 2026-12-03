@@ -1,8 +1,9 @@
 name: Release
 
-# Neue Version veröffentlichen:
-#   1. Version in novatally/__init__.py erhöhen und Abschnitt in CHANGELOG.md ergänzen
-#   2. git tag v1.2.3 && git push origin v1.2.3
+# Neue Version veröffentlichen (NovaTally 2.x, C#):
+#   1. Version in dotnet/NovaTally.Core/AppInfo.cs und novatally/__init__.py erhöhen, Abschnitt in CHANGELOG.md ergänzen
+#   2. git tag v2.0.1 && git push origin v2.0.1
+# Gebaut wird dasselbe wie im Job „Windows-Setup bauen“ in tests.yml (gleiche Skripte unter tools/).
 on:
   push:
     tags: ["v*"]
@@ -14,50 +15,47 @@ jobs:
   release:
     name: Release bauen und veröffentlichen
     runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@v5  # nur für den lokalen Release-Server im Web-Installer-Test
         with:
           python-version: "3.12"
 
       - name: Tag und Version im Code vergleichen
         shell: pwsh
         run: |
-          $code = python -c "import novatally; print(novatally.__version__)"
+          $code = ./tools/version.ps1
+          $py = python -c "import novatally; print(novatally.__version__)"
           $tag = "${{ github.ref_name }}".TrimStart("v")
-          if ($code -ne $tag) { throw "Tag ${{ github.ref_name }} passt nicht zur Version $code in novatally/__init__.py" }
+          if ($code -ne $tag) { throw "Tag ${{ github.ref_name }} passt nicht zur Version $code in AppInfo.cs" }
+          if ($py -ne $code) { throw "novatally/__init__.py ($py) passt nicht zu AppInfo.cs ($code)" }
           Write-Host "Version $code"
 
+      - name: Bauen
+        run: dotnet build dotnet/NovaTally.sln -c Release
+
       - name: Tests
-        run: python -m unittest discover -s tests -v
+        run: dotnet test dotnet/NovaTally.sln -c Release --no-build
 
-      - name: Pakete installieren
-        run: python -m pip install --disable-pip-version-check -q -r requirements.txt
-
-      - name: PyInstaller mit selbst kompiliertem Starter (weniger Defender-Fehlalarme)
+      - name: Programmordner erzeugen (dotnet publish)
         shell: pwsh
-        run: ./tools/install_pyinstaller.ps1
+        run: ./tools/publish_app.ps1
 
-      - name: NovaTally bauen – Programmordner und portable EXE
-        run: python tools/build_exe.py
-
-      - name: Beide Varianten prüfen (Aufbau, Versionsinfos, Größe)
+      - name: Programmordner prüfen (Versionsinfos, keine .pdb/.xml, Größe)
         shell: pwsh
         run: ./tools/check_build.ps1
 
-      - name: Portable EXE starten und prüfen
-        shell: pwsh
-        run: ./tools/smoke_test.ps1 -Exe dist\NovaTally.exe
-
-      - name: Programmordner starten und prüfen
+      - name: Starten und Oberfläche abrufen
         shell: pwsh
         run: ./tools/smoke_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
-      - name: Neustart nach Update prüfen – portable EXE (eigener Temp-Ordner)
-        shell: pwsh
-        run: ./tools/restart_test.ps1 -Exe dist\NovaTally.exe
-
-      - name: Neustart nach Update prüfen – Programmordner
+      - name: Neustart nach Update prüfen
         shell: pwsh
         run: ./tools/restart_test.ps1 -Exe dist\NovaTally\NovaTally.exe
 
@@ -65,7 +63,7 @@ jobs:
         shell: pwsh
         run: ./tools/build_installer.ps1
 
-      - name: Installer testen
+      - name: Installer testen (inkl. Update über v1.7.0)
         shell: pwsh
         run: ./tools/installer_test.ps1
 
@@ -73,50 +71,16 @@ jobs:
         shell: pwsh
         run: ./tools/websetup_test.ps1
 
-      - name: Prüfsumme und Release-Text erstellen
+      - name: Release-Dateien, Prüfsummen und Release-Text
         shell: pwsh
-        run: |
-          $hash = (Get-FileHash dist\NovaTally.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  NovaTally.exe" | Out-File -Encoding ascii dist\NovaTally.exe.sha256
-          $setupHash = (Get-FileHash dist\NovaTally-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$setupHash  NovaTally-Setup.exe" | Out-File -Encoding ascii dist\NovaTally-Setup.exe.sha256
-          $webHash = (Get-FileHash dist\NovaTally-WebSetup.exe -Algorithm SHA256).Hash.ToLower()
-          "$webHash  NovaTally-WebSetup.exe" | Out-File -Encoding ascii dist\NovaTally-WebSetup.exe.sha256
-          $version = "${{ github.ref_name }}".TrimStart("v")
-          $changelog = Get-Content CHANGELOG.md -Raw -Encoding utf8
-          $m = [regex]::Match($changelog, "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
-          $neu = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "Siehe CHANGELOG.md." }
-          @"
-          $neu
-
-          ### Installation
-          - **Empfohlen: NovaTally-Setup.exe** herunterladen und ausführen. Der Installer prüft die Voraussetzungen,
-            lässt dich den Ordner wählen, installiert NovaTally als Programmordner und legt Startmenü-Eintrag und
-            Autostart an. Keine Administratorrechte nötig. Eine ältere Installation wird dabei einfach aktualisiert.
-          - **Web-Installer:** NovaTally-WebSetup.exe ist nur wenige MB groß. Er lädt beim Installieren den neuesten
-            NovaTally-Setup.exe (Internet nötig), prüft dessen Prüfsumme und führt ihn aus – praktisch zum Weitergeben.
-          - **Ohne Installation:** NovaTally.exe (portabel, eine einzelne Datei) an einen festen Ort legen
-            (z. B. ``C:\Tools``) und starten.
-
-          Warnt Windows SmartScreen, auf *Weitere Informationen* → *Trotzdem ausführen* klicken
-          (die Dateien sind noch nicht digital signiert). Kein Python nötig. Daten liegen unter ``%APPDATA%\NovaTally``.
-          Bereits installiert? *Einstellungen → Updates → Nach Updates suchen* erledigt das Update.
-
-          ### Prüfsummen (SHA-256)
-          - NovaTally-Setup.exe: ``$setupHash``
-          - NovaTally-WebSetup.exe: ``$webHash``
-          - NovaTally.exe: ``$hash``
-
-          Prüfen in PowerShell: ``Get-FileHash .\NovaTally.exe -Algorithm SHA256``
-          "@ | Out-File -Encoding utf8 dist\release-notes.md
-          Get-Content dist\release-notes.md
+        run: ./tools/release_assets.ps1
 
       - name: GitHub-Release erstellen
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" dist\NovaTally-Setup.exe dist\NovaTally-Setup.exe.sha256 dist\NovaTally-WebSetup.exe dist\NovaTally-WebSetup.exe.sha256 dist\NovaTally.exe dist\NovaTally.exe.sha256 `
+          gh release create "${{ github.ref_name }}" dist\NovaTally-Setup.exe dist\NovaTally-Setup.exe.sha256 dist\NovaTally-WebSetup.exe dist\NovaTally-WebSetup.exe.sha256 dist\NovaTally-portable.zip dist\NovaTally-portable.zip.sha256 `
             --title "NovaTally ${{ github.ref_name }}" `
             --notes-file dist\release-notes.md `
             --verify-tag
