@@ -69,6 +69,52 @@ jobs:
         if: runner.os == 'Windows'
         run: dotnet test dotnet/NovaTally.sln -c Release --no-build
 
+      - name: Windows-App veröffentlichen (Programmordner, self-contained, kein Single-File)
+        if: runner.os == 'Windows'
+        run: dotnet publish dotnet/NovaTally.App/NovaTally.App.csproj -c Release -r win-x64 --self-contained -o dist-cs/NovaTally
+
+      - name: Windows-Teile prüfen (Prozesse mit EXE-Pfad, Tray-Symbol, Autostart-Befehl, Bibliothek, WebView2)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist-cs\NovaTally\NovaTally.exe -ArgumentList "--selfcheck", "selfcheck.txt" -Wait -PassThru
+          Get-Content selfcheck.txt
+          if ($p.ExitCode -ne 0) { throw "Selbstprüfung fehlgeschlagen ($($p.ExitCode))" }
+
+      - name: C#-App starten und Oberfläche abrufen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/smoke_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+
+      - name: C#-App - Neustart nach Update prüfen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/restart_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+
+      - name: C#-App - Autostart über die API (Run-Schlüssel, wird aufgeräumt)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/autostart_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+
+      - name: C#-App - Spiel starten → Sitzung erfasst (Ende-zu-Ende)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/tracker_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+
+      - name: C#-App - eigenes Fenster, zweiter Start zeigt es
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/window_test.ps1 -Exe dist-cs\NovaTally\NovaTally.exe
+
+      - name: C#-App als Download bereitstellen
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        continue-on-error: true  # volles Artefakt-Kontingent soll den Test nicht rot machen
+        with:
+          name: NovaTally-2-app
+          path: dist-cs/NovaTally/
+          retention-days: 7
+
       - uses: actions/setup-python@v5
         if: runner.os == 'Linux'
         with:
