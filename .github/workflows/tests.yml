@@ -80,6 +80,12 @@ jobs:
           TZ: Europe/Berlin
         run: python tools/parity.py --no-build
 
+      - name: Oberfläche im Browser (Demo-Daten, keine JavaScript-Fehler)
+        if: runner.os == 'Linux'
+        env:
+          TZ: Europe/Berlin
+        run: python tools/ui_check.py --no-build
+
   build:
     name: Windows-EXE bauen
     needs: tests
