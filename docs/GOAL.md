@@ -46,6 +46,9 @@ Xbox/Game Pass, Ubisoft, EA, Battle.net, Riot und Spiele ohne Launcher).
    - Zweiter Start der App öffnet nur das Fenster der bereits laufenden Instanz.
 
 ## Technik
+> Seit 2.0.0 ist NovaTally in C# (.NET 10, WinForms + WebView2, ASP.NET Core auf 127.0.0.1) geschrieben; Ziele und
+> Nicht-Ziele gelten unverändert. Die folgende Liste beschreibt den ursprünglichen Stand (1.x).
+
 - Python 3.11+ · `psutil` (Prozesse) · `pystray` + `Pillow` (Tray-Symbol) · SQLite (eingebaut).
 - Oberfläche: lokale Web-UI (HTML/CSS/JS ohne Frameworks, eigene SVG-Diagramme), ausgeliefert von
   einem eingebauten Mini-Server nur auf `127.0.0.1`, geöffnet als App-Fenster über Microsoft Edge

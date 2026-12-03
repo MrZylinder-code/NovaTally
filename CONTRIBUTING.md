@@ -33,8 +33,8 @@ Unter Windows baut `build.bat` den Programmordner `dist\NovaTally\` (und mit Inn
 - **Kernlogik plattformneutral** in `NovaTally.Core` bzw. `NovaTally.Server` (unter Linux testbar); Windows-Teile
   (Registry, Prozesse, Tray, Fenster) hinter Schnittstellen, umgesetzt in `NovaTally.App`. Keine neuen NuGet-Pakete
   ohne guten Grund.
-- **Gleiches Verhalten wie 1.x:** Solange der Python-Code noch im Repo liegt, prüft `tools/parity.py`, dass C# für
-  dieselbe Datenbank dieselben Ergebnisse liefert.
+- **Datenbank bleibt kompatibel:** Schema-Änderungen nur als Ergänzung (neue Tabellen/Spalten), alte Datenbanken
+  werden beim Öffnen migriert – mit Test (Fixtures in `dotnet/NovaTally.Tests/Fixtures`).
 - **Oberfläche ohne Frameworks und ohne CDN:** Vanilla JS, eigene SVG-Diagramme. Texte auf Deutsch.
 - **Neue Erkennungsregeln** (Launcher, ignorierte Programme) bitte mit einem Test in `dotnet/NovaTally.Tests`.
 - **Nicht-Ziele** (siehe `docs/GOAL.md`): Freundesliste, Chat, Screenshots, Overlay, Cloud-Sync, Achievements.
@@ -42,8 +42,8 @@ Unter Windows baut `build.bat` den Programmordner `dist\NovaTally\` (und mit Inn
 ## Neue Version veröffentlichen (nur Maintainer)
 
 1. Die Version in `dotnet/NovaTally.Core/AppInfo.cs` erhöhen (z. B. `2.1.0`) – daraus entstehen Datei- und
-   Produktversion der EXE und die Version des Installers –, dieselbe Version in `novatally/__init__.py` (ein Test
-   prüft das, solange der Python-Code noch da ist) und in `CHANGELOG.md` einen Abschnitt `## 2.1.0` ergänzen.
+   Produktversion der EXE und die Version des Installers – und in `CHANGELOG.md` einen Abschnitt `## 2.1.0`
+   ergänzen.
    Alles per Pull Request nach `main`. Dessen CI baut im Job „Windows-Setup bauen“ schon genau das, was das Release
    veröffentlicht (Artefakt `NovaTally-2.0-setup`), und testet Installation, Updates und Deinstallation.
 2. Auf dem gemergten Stand das Tag setzen und pushen:

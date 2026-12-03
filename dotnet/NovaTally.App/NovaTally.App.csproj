@@ -10,7 +10,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>NovaTally</AssemblyName>
     <RootNamespace>NovaTally.App</RootNamespace>
-    <ApplicationIcon>..\..\novatally\web\icon.ico</ApplicationIcon>
+    <ApplicationIcon>..\NovaTally.Server\web\icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

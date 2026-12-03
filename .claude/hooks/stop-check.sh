@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Stop-Check NovaTally: Syntax + Tests, sobald sich Code geändert hat.
+# Stop-Check NovaTally: Bauen + Tests (C#), sobald sich Code geändert hat.
 IGNORE='\.md$|^docs/|^\.github/'
 checks() {
-  step syntax python3 -m compileall -q NovaTally.pyw novatally tests tools
-  step tests python3 -m unittest discover -s tests -q
-  # C# (NovaTally 2.0): nur mit lokalem .NET-SDK in ~/.dotnet und nur, wenn sich etwas unter dotnet/ geändert hat –
+  step syntax python3 -m py_compile tools/ui_check.py tools/release_check.py
+  # C#: nur mit lokalem .NET-SDK in ~/.dotnet und nur, wenn sich etwas unter dotnet/ geändert hat –
   # Klone ohne SDK bleiben so grün.
   if [ -x "$HOME/.dotnet/dotnet" ] && grep -q '^dotnet/' <<<"$1"; then
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1

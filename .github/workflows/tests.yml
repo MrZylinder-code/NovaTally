@@ -10,37 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  tests:
-    name: Tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Syntax prüfen
-        run: python -m compileall -q NovaTally.pyw novatally tests tools
-
-      - name: Tests (nur Standardbibliothek)
-        run: python -m unittest discover -s tests -v
-
-      - name: Windows-Teile prüfen (psutil, Tray-Symbol, Autostart-Befehl)
-        if: runner.os == 'Windows'
-        run: |
-          python -m pip install --disable-pip-version-check -q -r requirements.txt
-          python -c "from novatally.tracker import PsutilSource; p = PsutilSource().snapshot(); print(len(p), 'Prozesse,', sum(1 for x in p if x[2]), 'mit EXE-Pfad'); assert p"
-          python -c "from novatally.tray import draw_icon; print(draw_icon(paused=False).size, draw_icon(paused=True).size)"
-          python -c "from novatally import autostart; print(autostart.command())"
-          python -c "from novatally import library; e = library.scan(); print(len(e), 'Spiele erkannt')"
-          python -c "from novatally import window; assert window.available(), 'pywebview fehlt'; import webview; print('pywebview', webview.__version__ if hasattr(webview, '__version__') else 'ok')"
-
   dotnet:
-    # NovaTally 2.0 (C#) unter dotnet/ – Bauen, Tests, Parität mit Python
+    # NovaTally (C#) unter dotnet/ – Bauen, Tests, Windows-Prüfungen gegen die veröffentlichte App
     name: .NET (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -126,53 +97,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Parität mit Python (gleiche DB, gleiche Uhrzeit, gleiches JSON)
-        if: runner.os == 'Linux'
-        env:
-          TZ: Europe/Berlin
-        run: python tools/parity.py --no-build
-
       - name: Oberfläche im Browser (Demo-Daten, keine JavaScript-Fehler)
         if: runner.os == 'Linux'
         env:
           TZ: Europe/Berlin
         run: python tools/ui_check.py --no-build
 
-  py18-setup:
-    # Vergleichsstand für den Installer-Test: NovaTally 1.8.0 (Python, PyInstaller-Programmordner) so, wie es beim
-    # User installiert ist – gebaut aus dem letzten Stand vor dem Umstieg (dec7a26). Nur für den Test, wird nicht
-    # veröffentlicht; Starter nicht selbst kompiliert (spart Zeit, für den Test egal).
-    name: Vergleich – Setup 1.8.0 (Python) bauen
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: dec7a26b0d96de08889455e7af6ca738e77d97b4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Pakete installieren
-        run: python -m pip install --disable-pip-version-check -q -r requirements.txt pyinstaller
-
-      - name: Programmordner 1.8.0 bauen
-        run: python tools/build_exe.py --variant onedir
-
-      - name: Setup 1.8.0 bauen
-        shell: pwsh
-        run: ./tools/build_installer.ps1
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NovaTally-1.8.0-python-setup
-          path: dist/NovaTally-Setup.exe
-          retention-days: 1
-
   build:
-    # Baut genau wie .github/workflows/release.yml (gleiche Skripte), nur ohne Veröffentlichung – dazu den
-    # Update-Test über 1.8.0 (Python) und die Prüfung der Release-Workflows samt Übergang von 1.7.0.
+    # Baut genau wie .github/workflows/release.yml (gleiche Skripte), nur ohne Veröffentlichung – dazu die
+    # Prüfung der Release-Workflows samt Übergang von 1.7.0.
     name: Windows-Setup bauen (wie Release)
-    needs: py18-setup
     runs-on: windows-latest
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -185,14 +119,6 @@ jobs:
       - uses: actions/setup-python@v5  # lokaler Release-Server im Web-Installer-Test, release_check.py
         with:
           python-version: "3.12"
-
-      - name: Version im Code (AppInfo.cs = novatally/__init__.py)
-        shell: pwsh
-        run: |
-          $code = ./tools/version.ps1
-          $py = python -c "import novatally; print(novatally.__version__)"
-          if ($py -ne $code) { throw "novatally/__init__.py ($py) passt nicht zu AppInfo.cs ($code)" }
-          Write-Host "Version $code"
 
       - name: Bauen
         run: dotnet build dotnet/NovaTally.sln -c Release
@@ -220,14 +146,9 @@ jobs:
         shell: pwsh
         run: ./tools/build_installer.ps1
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: NovaTally-1.8.0-python-setup
-          path: py18
-
-      - name: Installer testen (frisch, Update, still mit Autostart, Deinstallation, Update über v1.7.0 und 1.8.0)
+      - name: Installer testen (frisch, Update, still mit Autostart, Deinstallation, Update über v1.7.0)
         shell: pwsh
-        run: ./tools/installer_test.ps1 -Py18Setup py18\NovaTally-Setup.exe
+        run: ./tools/installer_test.ps1
 
       - name: Web-Installer testen (lokal mit dem neuen Installer, dann gegen das neueste Release auf GitHub)
         shell: pwsh

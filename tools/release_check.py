@@ -9,7 +9,6 @@
    - fällt die GitHub-API aus (Ausweichweg über die Release-Seite, meldet „installable“ ohne Asset-Liste), scheitert
      das Laden der fehlenden NovaTally.exe mit einer verständlichen Meldung – die laufende EXE bleibt;
    - im Modus „setup“ (z. B. unter C:\\Program Files) startet 1.7.0 den neuen NovaTally-Setup.exe.
-   Dazu der Updater von 1.8.0 (Python, dieses Repo): Programmordner → Modus „setup“ → installierbar.
 4. Der Release-Text zeigt den Hinweis für 1.x im Teil, den die Update-Suche anzeigt (vor „### Installation“).
 
 Aufruf:  python tools/release_check.py   (braucht PyYAML und den Git-Tag v1.7.0: git fetch --depth=1 origin tag v1.7.0)
@@ -124,20 +123,6 @@ def run_old_updater(old_dir, assets):
     check(info["installable"] is True, "1.7.0 im Modus 'setup' kann den neuen NovaTally-Setup.exe laden")
 
 
-def run_current_updater(assets):
-    """Python 1.8.0 aus diesem Repo (Programmordner, per Setup installiert) -> Modus 'setup'."""
-    sys.path.insert(0, str(ROOT))
-    from novatally import updater
-
-    base = updater.DOWNLOAD_PREFIX + NEW_TAG + "/"
-    release = {"tag_name": NEW_TAG, "html_url": "x", "body": NOTES,
-               "assets": [{"name": a, "browser_download_url": base + a} for a in assets]}
-    mode = updater.select_mode(True, True, True, False, onedir=True, installed=True)
-    check(mode == "setup", "1.8.0 (Python-Programmordner) nutzt den Modus 'setup'")
-    info = updater.check_release("1.8.0", fetch=lambda url, timeout=15: json.dumps(release).encode("utf-8"))
-    check(bool(info.get("setup_url") and info.get("setup_sha_url")), "1.8.0 findet NovaTally-Setup.exe samt Prüfsumme")
-
-
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--old":
         run_old_updater(sys.argv[2], json.loads(sys.stdin.read()))
@@ -151,8 +136,6 @@ def main():
     script = script[script.index('@"'):]  # der Release-Text (Here-String)
     hint, install = script.find("Von NovaTally 1.x"), script.find("### Installation")
     check(0 <= hint < install, "Release-Text: Hinweis für 1.x steht vor '### Installation' (die Update-Suche zeigt ihn)")
-
-    run_current_updater(assets)
 
     archive = subprocess.run(["git", "archive", OLD_TAG, "novatally"], cwd=ROOT, capture_output=True)
     if archive.returncode != 0:
