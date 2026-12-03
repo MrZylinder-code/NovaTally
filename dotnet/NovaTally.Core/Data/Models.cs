@@ -53,3 +53,6 @@ public sealed record PriorImportResult(int Apps, int Stored, int Known);
 
 /// <summary>Status eines Spiels (<c>game_status</c>); <see cref="Finished"/> nur bei „durchgespielt“.</summary>
 public sealed record GameStatusInfo(string Status, string? Finished);
+
+/// <summary>Wochenlimit und -ziel eines Spiels in Sekunden (<c>game_goals</c>); null: keins.</summary>
+public sealed record GameGoals(long? Limit, long? Goal);

@@ -427,6 +427,10 @@ public static partial class Stats
         var status = db.GetStatus(g.Id);
         info["status"] = status?.Status;
         info["finished"] = status?.Finished;
+        var goals = db.GetGoals(g.Id);
+        info["weekly_limit"] = goals?.Limit;
+        info["weekly_goal"] = goals?.Goal;
+        info["week_seconds"] = Round(Goals.WeekSeconds(db, t, lt).PerGame.GetValueOrDefault(g.Id));
         info["session_count"] = sessions.Count;
         info["average"] = sessions.Count > 0 ? Round(total / sessions.Count) : 0;
         info["longest"] = durations.Count > 0 ? Round(durations.Max()) : 0;

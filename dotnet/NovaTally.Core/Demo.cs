@@ -114,6 +114,11 @@ public static class Demo
             string? finished = status == GameStatuses.Finished ? LocalTime.Iso(DateOnly.FromDateTime(today.AddDays(-g.End))) : null;
             db.SetStatus(ids[key], status, finished, t);
         }
+        // Ziele und Limits (2.1): 15 h pro Woche insgesamt, CS2 höchstens 3 h, je 2 h Hades II und Stardew Valley
+        db.SetSetting(Goals.TotalLimitSetting, 15 * 3600);
+        db.SetGoals(ids["steam:730"], 3 * 3600, null);
+        db.SetGoals(ids["steam:1145350"], null, 2 * 3600);
+        db.SetGoals(ids["steam:413150"], null, 2 * 3600);
         return true;
     }
 

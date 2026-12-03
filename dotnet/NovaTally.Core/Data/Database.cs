@@ -59,6 +59,11 @@ public sealed class Database : IDisposable
             finished TEXT,                    -- durchgespielt am (JJJJ-MM-TT), nur bei 'finished'
             changed  INTEGER NOT NULL         -- wann gesetzt
         );
+        CREATE TABLE IF NOT EXISTS game_goals (
+            game_id      INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            weekly_limit INTEGER,             -- Sekunden pro Woche (Mo–So), NULL: kein Limit
+            weekly_goal  INTEGER              -- Sekunden pro Woche, NULL: kein Ziel
+        );
         """;
 
     /// <summary>Spiele, bei denen von Haus aus nur ein bestimmtes Programm zählt (Name in Kleinbuchstaben → EXE).
@@ -529,6 +534,12 @@ public sealed class Database : IDisposable
                         "SELECT ?, status, finished, changed FROM game_status WHERE game_id=? " +
                         "ON CONFLICT(game_id) DO NOTHING", targetId, sourceId);
                 Execute("DELETE FROM game_status WHERE game_id=?", sourceId);
+                // Ziele/Limits: je Wert der des Ziels, fehlt er, der der Quelle
+                Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) " +
+                        "SELECT ?, weekly_limit, weekly_goal FROM game_goals WHERE game_id=? " +
+                        "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
+                        "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)", targetId, sourceId);
+                Execute("DELETE FROM game_goals WHERE game_id=?", sourceId);
                 UnionOverlapsCore(targetId);
                 // Was schon auf source zeigte, zeigt jetzt direkt auf target (keine Ketten)
                 Execute("UPDATE games SET merged_into=? WHERE merged_into=?", targetId, sourceId);
@@ -603,6 +614,28 @@ public sealed class Database : IDisposable
         Execute("INSERT INTO game_status(game_id, status, finished, changed) VALUES(?,?,?,?) " +
                 "ON CONFLICT(game_id) DO UPDATE SET status=excluded.status, finished=excluded.finished, changed=excluded.changed",
                 gameId, status, status == GameStatuses.Finished ? finished : null, (long)now);
+    }
+
+    // ----------------------------------------------------------- Ziele/Limits
+    public GameGoals? GetGoals(long gameId) =>
+        One("SELECT weekly_limit, weekly_goal FROM game_goals WHERE game_id=?",
+            r => new GameGoals(r.IsDBNull(0) ? null : r.GetInt64(0), r.IsDBNull(1) ? null : r.GetInt64(1)), gameId);
+
+    /// <summary>{game_id: Ziele} aller Spiele mit Limit oder Ziel.</summary>
+    public Dictionary<long, GameGoals> AllGoals() =>
+        All("SELECT game_id, weekly_limit, weekly_goal FROM game_goals",
+            r => (r.GetInt64(0), new GameGoals(r.IsDBNull(1) ? null : r.GetInt64(1), r.IsDBNull(2) ? null : r.GetInt64(2))))
+            .ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Wochenlimit und -ziel (Sekunden) setzen; beide null: Eintrag weg.</summary>
+    public void SetGoals(long gameId, long? weeklyLimit, long? weeklyGoal)
+    {
+        if (weeklyLimit is null && weeklyGoal is null)
+            Execute("DELETE FROM game_goals WHERE game_id=?", gameId);
+        else
+            Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) VALUES(?,?,?) " +
+                    "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=excluded.weekly_limit, weekly_goal=excluded.weekly_goal",
+                    gameId, weeklyLimit, weeklyGoal);
     }
 
     // --------------------------------------------------------------- sessions
@@ -800,6 +833,11 @@ public sealed class Database : IDisposable
             sql += " WHERE g.ignored=0";
         return All(sql + " ORDER BY s.start", ReadSessionInfo);
     }
+
+    /// <summary>Sitzungen (nicht ausgeschlossen), die nach <paramref name="since"/> enden oder noch laufen.</summary>
+    public List<SessionInfo> SessionsSince(double since) => All(
+        $"SELECT {SessionInfoColumns} FROM sessions s JOIN games g ON g.id = s.game_id WHERE g.ignored=0 " +
+        "AND (s.end > ? OR s.open=1) ORDER BY s.start", ReadSessionInfo, (long)Math.Floor(since));
 
     public List<SessionInfo> RecentSessions(int limit = 300) => All(
         $"SELECT {SessionInfoColumns} FROM sessions s JOIN games g ON g.id = s.game_id WHERE g.ignored=0 " +

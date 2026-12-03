@@ -27,7 +27,7 @@ internal sealed partial class TrayShell : IAppShell
     public TrayShell(ShellContext c)
     {
         _c = c;
-        _model = new TrayModel(c.Ctx.Db, c.Ctx.Now);
+        _model = new TrayModel(c.Ctx.Db, c.Ctx.Now, c.Ctx.Tz);
         _ui.CreateControl();
         _ = _ui.Handle;  // Fenster-Handle jetzt anlegen, damit BeginInvoke aus anderen Threads sofort geht
         try

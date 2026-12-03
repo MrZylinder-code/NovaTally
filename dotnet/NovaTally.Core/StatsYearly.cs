@@ -196,5 +196,7 @@ public static partial class Stats
 
     /// <summary>Gespeichertes Jahr aus <c>last_yearly_seen</c> – null, wenn keins oder keine ganze Zahl.</summary>
     public static int? SeenYear(JsonNode? value) =>
-        value is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<int>(out var y) ? y : null;
+        value is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+        && int.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.AllowLeadingSign,
+                        System.Globalization.CultureInfo.InvariantCulture, out var y) ? y : null;
 }

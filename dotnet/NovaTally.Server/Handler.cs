@@ -288,6 +288,12 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             review["due"] = Stats.WeeklyDue(review, Db.GetSettingJson("last_weekly_seen"), enabled);
             return Json(review);
         }
+        if (path == "/api/goals")
+        {
+            var goals = Goals.WeeklyGoals(Db, now, ctx.Tz);
+            goals["notify"] = SettingTrue(Goals.NotifySetting, false);
+            return Json(goals);
+        }
         if (path == "/api/yearly")
             return Json(Yearly(query.GetValueOrDefault("year")?[0], now));
         var m = GameRoute().Match(path);
@@ -421,6 +427,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             ["weekly_review"] = SettingTrue("weekly_review", true),
             ["yearly_review"] = SettingTrue("yearly_review", true),
             ["status_auto"] = SettingTrue(GameStatuses.AutoSetting, true),
+            ["weekly_limit_total"] = Goals.Seconds(Db.GetSettingJson(Goals.TotalLimitSetting)),
+            ["limit_notify"] = SettingTrue(Goals.NotifySetting, false),
             ["break_reminder_hours"] = Core.Desktop.TrayText.BreakHours(Db.GetSettingJson("break_reminder_hours", 0)),
             ["backup"] = BackupInfoJson(),
             ["update_mode"] = ctx.Updates.Mode(),
@@ -565,6 +573,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         m = StatusRoute().Match(path);
         if (m.Success)
             return Json(PostStatus(Id(m.Groups[1].Value), body));
+        m = GoalsRoute().Match(path);
+        if (m.Success)
+            return Json(PostGoals(Id(m.Groups[1].Value), body));
         m = CoverRemoveRoute().Match(path);
         if (m.Success)
         {
@@ -780,6 +791,34 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         return Ok(("id", game.Id), ("status", status), ("finished", finished));
     }
 
+    /// <summary>Wert für ein Limit/Ziel in Sekunden: null oder 0 = aus, sonst 1 Minute bis eine Woche.</summary>
+    private static long? GoalSeconds(object? v, string what)
+    {
+        double? x = v switch
+        {
+            null => 0,
+            bool => null,
+            BigInteger b => b >= 0 && b <= Goals.MaxSeconds ? (double)b : null,
+            double d when double.IsFinite(d) => d,
+            _ => null,
+        };
+        if (x is not double val || val < 0 || val > Goals.MaxSeconds || (val > 0 && val < 60))
+            throw new ApiError(400, $"{what}: aus oder 1 Minute bis 168 Stunden");
+        return val == 0 ? null : (long)Math.Round(val);
+    }
+
+    /// <summary>Wochenlimit/-ziel eines Spiels: <c>{"weekly_limit": 10800, "weekly_goal": null}</c> – nur die
+    /// angegebenen Werte ändern sich. Zusammengeführte Spiele setzen die Werte ihres Ziels.</summary>
+    private JsonObject PostGoals(long gid, PyDict body)
+    {
+        var game = Db.Resolve(gid) ?? throw new ApiError(404, "Spiel nicht gefunden");
+        var cur = Db.GetGoals(game.Id);
+        long? limit = body.ContainsKey("weekly_limit") ? GoalSeconds(body["weekly_limit"], "Wochenlimit") : cur?.Limit;
+        long? goal = body.ContainsKey("weekly_goal") ? GoalSeconds(body["weekly_goal"], "Wochenziel") : cur?.Goal;
+        Db.SetGoals(game.Id, limit, goal);
+        return Ok(("id", game.Id), ("weekly_limit", limit), ("weekly_goal", goal));
+    }
+
     private Reply UpdateInstall()
     {
         if (ctx.Demo)
@@ -843,6 +882,13 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             Db.SetSetting("update_auto", JsonValue.Create(Py.Truthy(body["update_auto"])));
         if (body.ContainsKey("weekly_review"))
             Db.SetSetting("weekly_review", JsonValue.Create(Py.Truthy(body["weekly_review"])));
+        if (body.ContainsKey(Goals.TotalLimitSetting))
+        {
+            var limit = GoalSeconds(body[Goals.TotalLimitSetting], "Wochenlimit");
+            Db.SetSetting(Goals.TotalLimitSetting, limit is long l ? JsonValue.Create(l) : JsonValue.Create(0));
+        }
+        if (body.ContainsKey(Goals.NotifySetting))
+            Db.SetSetting(Goals.NotifySetting, JsonValue.Create(Py.Truthy(body[Goals.NotifySetting])));
         if (body.ContainsKey(GameStatuses.AutoSetting))
             Db.SetSetting(GameStatuses.AutoSetting, JsonValue.Create(Py.Truthy(body[GameStatuses.AutoSetting])));
         if (body.ContainsKey("yearly_review"))
@@ -890,6 +936,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^/api/game/([0-9]+)/only_exe\z")]
     private static partial Regex OnlyExeRoute();
+
+    [GeneratedRegex(@"^/api/game/([0-9]+)/goals\z")]
+    private static partial Regex GoalsRoute();
 
     [GeneratedRegex(@"^/api/game/([0-9]+)/status\z")]
     private static partial Regex StatusRoute();

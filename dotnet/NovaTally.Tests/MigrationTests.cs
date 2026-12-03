@@ -41,7 +41,7 @@ public sealed class MigrationTests : IDisposable
         Assert.Equal(["id", "key", "name", "source", "appid", "path", "ignored", "created", "only_exe", "icon_v",
                       "cover_v", "merged_into"], cols);
         var tables = db.All("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", r => r.GetString(0));
-        Assert.Equal(["game_exes", "game_status", "games", "prior_time", "sessions", "settings"], tables);
+        Assert.Equal(["game_exes", "game_goals", "game_status", "games", "prior_time", "sessions", "settings"], tables);
         Assert.Empty(db.AllStatuses());  // ohne Einstellung: wie 2.0.0
 
         Assert.Equal("light", db.GetSetting("theme", ""));
