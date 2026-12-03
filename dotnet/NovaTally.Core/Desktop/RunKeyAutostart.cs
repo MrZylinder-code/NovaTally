@@ -61,7 +61,11 @@ public sealed class RunKeyAutostart(IRegistry registry, string? currentExe, Func
         var folder = ReadString(SetupKey, "InstallDir");
         if (string.IsNullOrEmpty(folder))
             return null;
-        var exe = Path.Join(folder.TrimEnd('\\', '/'), "NovaTally.exe").Replace('/', '\\');
+        // wie Path(folder) / "NovaTally.exe": Trenner des Ordners übernehmen (unter Windows immer „\“)
+        char sep = OperatingSystem.IsWindows() || folder.Contains('\\') ? '\\' : '/';
+        var exe = folder.TrimEnd('\\', '/') + sep + "NovaTally.exe";
+        if (sep == '\\')
+            exe = exe.Replace('/', '\\');
         return _fileExists(exe) ? exe : null;
     }
 

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using NovaTally.Core;
 using NovaTally.Core.Data;
+using NovaTally.Core.Desktop;
 using NovaTally.Core.Library;
 
 namespace NovaTally.Server;
@@ -19,16 +20,48 @@ public interface IUpdateService
     IReadOnlyList<string>? Install(JsonObject info);
 }
 
-/// <summary>Updates über die GitHub-Releases. Installieren kommt mit der Windows-App (Lauf 3).</summary>
-public sealed class ReleaseUpdateService(Updater.Fetch? fetch = null, Updater.Resolve? resolve = null, string? mode = null) : IUpdateService
+/// <summary>Updates über die GitHub-Releases. Installiert wird wie in 1.x über den Installer: Er wird nur mit
+/// stimmender Prüfsumme gestartet, still für die installierte Version und mit dem Autostart, wie er gerade
+/// eingestellt ist. Ohne <paramref name="launchInstaller"/> (CLI, Linux) gibt es kein automatisches Update.</summary>
+public sealed class ReleaseUpdateService(Updater.Fetch? fetch = null, Updater.Resolve? resolve = null, string? mode = null,
+                                         Action<string, string>? launchInstaller = null, RunKeyAutostart? autostart = null,
+                                         string? tempDir = null) : IUpdateService
 {
+    public const string ManualMessage = "Automatisches Aktualisieren ist bei dieser Installation nicht möglich. " +
+                                        "Bitte die neue Version unter Releases herunterladen.";
+
     public string Mode() => mode ?? Updater.Mode();
 
     public JsonObject Check() => Updater.Check(AppInfo.Version, Mode(), fetch, resolve);
 
-    public IReadOnlyList<string>? Install(JsonObject info) =>
-        throw new UpdateError("Automatisches Aktualisieren ist bei dieser Installation nicht möglich. " +
-                              "Bitte die neue Version unter Releases herunterladen.");
+    /// <summary>Wie <c>updater.install</c> im Modus „setup“: Installer laden, prüfen, starten – null zurück, denn der
+    /// Installer beendet NovaTally und startet es danach selbst wieder.</summary>
+    public IReadOnlyList<string>? Install(JsonObject info)
+    {
+        if (Mode() != "setup" || launchInstaller is null)
+            throw new UpdateError(ManualMessage);
+        var dir = Path.Combine(tempDir ?? Path.GetTempPath(), "novatally-update-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(dir);
+        string path;
+        try
+        {
+            path = Updater.DownloadVerified(info, dir, fetch, kind: "setup");
+        }
+        catch
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+            throw;
+        }
+        bool installed = autostart?.IsInstalledCopy() ?? false;
+        launchInstaller(path, Updater.SetupArgs(installed, installed && autostart!.IsEnabled()));
+        return null;
+    }
 }
 
 /// <summary>Läuft eine Kopie statt der installierten Version?</summary>
