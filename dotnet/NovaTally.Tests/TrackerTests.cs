@@ -10,9 +10,18 @@ namespace NovaTally.Tests;
 /// <summary>Prozessquelle aus Testdaten (wie <c>FakeSource</c> in den Python-Tests).</summary>
 public sealed class FakeSource : IProcessSource
 {
+    private int _calls;
+
     public List<(int Pid, string? Name, string? Exe)> Procs { get; set; } = [];
 
-    public IEnumerable<(int Pid, string? Name, string? Exe)> Snapshot() => Procs.ToList();
+    /// <summary>Wie oft <see cref="Snapshot"/> abgefragt wurde (ein Mal je Tracker-Durchlauf).</summary>
+    public int Calls => Volatile.Read(ref _calls);
+
+    public IEnumerable<(int Pid, string? Name, string? Exe)> Snapshot()
+    {
+        Interlocked.Increment(ref _calls);
+        return Procs.ToList();
+    }
 }
 
 /// <summary>Übertragen aus <c>TrackerTest</c>, <c>SpielprogrammTest</c> und <c>ProzessquelleTest</c> (test_novatally.py).</summary>
@@ -427,7 +436,17 @@ public sealed class TrackerTests : IDisposable
         while (Db.OpenSessions().Count == 0 && sw.Elapsed < TimeSpan.FromSeconds(15))
             Thread.Sleep(20);
         Assert.Single(Db.OpenSessions());
-        Volatile.Write(ref now, 1200);
+        // in Schritten unter der Standby-Schwelle (3 × Poll + 60 s) vorrücken und nach jedem Schritt zwei Durchläufe
+        // abwarten (der zweite hat sicher die neue Zeit gesehen): sonst sähe der Thread eine „Lücke“ und beendete
+        // die Sitzung bei 1000
+        for (int t = 1050; t <= 1200; t += 50)
+        {
+            Volatile.Write(ref now, t);
+            int seen = _src.Calls;
+            var wait = Stopwatch.StartNew();
+            while (_src.Calls < seen + 2 && wait.Elapsed < TimeSpan.FromSeconds(15))
+                Thread.Sleep(5);
+        }
         tr.Stop();
         Assert.Empty(Db.OpenSessions());
         Assert.Equal([(1000L, 1200L)], Db.AllSessions().Select(s => (s.Start, s.End)));
