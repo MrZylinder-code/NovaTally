@@ -52,13 +52,24 @@ public sealed class ServerGetTests : IDisposable
     [Fact]
     public void Version_wie_python()
     {
-        // Bis zum Umstieg meldet C# dieselbe Version wie novatally/__init__.py
+        // C# meldet dieselbe Version wie novatally/__init__.py (Python bleibt für die Parität)
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "novatally", "__init__.py")))
             dir = dir.Parent;
         Assert.NotNull(dir);
         var text = File.ReadAllText(Path.Combine(dir!.FullName, "novatally", "__init__.py"));
         Assert.Contains($"__version__ = \"{AppInfo.Version}\"", text);
+    }
+
+    [Fact]
+    public void Dateiversion_aus_AppInfo()
+    {
+        // Directory.Build.props liest AppInfo.Version – daraus Datei- und Produktversion der EXE (Installer, check_build.ps1)
+        var asm = typeof(AppInfo).Assembly;
+        Assert.Equal(new Version(AppInfo.Version + ".0"), asm.GetName().Version);
+        var info = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
+        Assert.Equal(AppInfo.Version, info);  // ohne angehängten Git-Stand (+abc123)
     }
 
     [Fact]

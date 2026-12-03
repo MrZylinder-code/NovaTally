@@ -8,5 +8,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
     <Deterministic>true</Deterministic>
+    <!-- Eine Quelle für die Version: AppInfo.Version (gekoppelt an novatally/__init__.py, ein Test prüft das).
+         Daraus Datei- und Produktversion aller Assemblies, ohne angehängten Git-Stand. -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)NovaTally.Core/AppInfo.cs')), 'const string Version = "([0-9.]+)"').Groups[1].Value)</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>
