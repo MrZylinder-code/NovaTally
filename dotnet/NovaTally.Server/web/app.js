@@ -669,7 +669,8 @@ function parseHours(v) {
   if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
   return Math.round(parseFloat(t) * 60) * 60;
 }
-function hoursValue(sec) { return sec ? String(Math.round(sec / 360) / 10).replace('.', ',') : ''; }
+/** Sekunden → Stunden fürs Eingabefeld, so genau, dass parseHours wieder dieselbe Minute ergibt (75 min → „1,25“). */
+function hoursValue(sec) { return sec ? String(Math.round(sec / 3600 * 10000) / 10000).replace('.', ',') : ''; }
 
 /* ================================================================ Jahresrückblick */
 /* Im Dezember (und im Januar fürs Vorjahr) einmal als Hinweis oben in der Übersicht; jederzeit unter #/jahr. */
@@ -1030,7 +1031,12 @@ function wireGameGoals(g) {
   btn.addEventListener('click', async () => {
     const limit = parseHours($('#goal-limit').value), goal = parseHours($('#goal-goal').value);
     if (!isFinite(limit) || !isFinite(goal)) { toast('Bitte Stunden als Zahl angeben, z. B. 2,5', true); return; }
-    const r = await act(() => api(`game/${g.id}/goals`, { weekly_limit: limit, weekly_goal: goal }), 'Gespeichert');
+    // nur geänderte Felder schicken – ein unberührter Wert bleibt sekundengenau, wie er war
+    const body = {};
+    if ($('#goal-limit').value.trim() !== hoursValue(g.weekly_limit)) body.weekly_limit = limit;
+    if ($('#goal-goal').value.trim() !== hoursValue(g.weekly_goal)) body.weekly_goal = goal;
+    if (!Object.keys(body).length) { toast('Nichts geändert'); return; }
+    const r = await act(() => api(`game/${g.id}/goals`, body), 'Gespeichert');
     if (r) route();
   });
 }
@@ -1298,10 +1304,12 @@ async function renderSettings() {
   $('#set-weekly').addEventListener('change', e => post({ weekly_review: e.target.checked }, e.target.checked ? 'Wochenrückblick eingeschaltet' : 'Wochenrückblick ausgeschaltet'));
   $('#set-limit-notify').addEventListener('change', e => post({ limit_notify: e.target.checked }, e.target.checked ? 'Hinweis bei Limits eingeschaltet' : 'Kein Hinweis bei Limits'));
   $('#set-limit-save').addEventListener('click', async () => {
-    const sec = parseHours($('#set-limit-total').value);
+    const raw = $('#set-limit-total').value.trim();
+    if (raw === hoursValue(st.weekly_limit_total)) { toast('Nichts geändert'); return; }
+    const sec = parseHours(raw);
     if (!isFinite(sec)) { toast('Bitte Stunden als Zahl angeben, z. B. 15', true); return; }
     const r = await post({ weekly_limit_total: sec }, sec ? `Wochenlimit: ${fmtDur(sec)}` : 'Wochenlimit aus');
-    if (r) $('#set-limit-total').value = hoursValue(r.weekly_limit_total);
+    if (r) { st.weekly_limit_total = r.weekly_limit_total; $('#set-limit-total').value = hoursValue(r.weekly_limit_total); }
   });
   $('#set-status-auto').addEventListener('change', e => post({ status_auto: e.target.checked }, e.target.checked ? 'Status passt sich beim Spielen an' : 'Status bleibt, wie du ihn setzt'));
   $('#set-yearly').addEventListener('change', e => post({ yearly_review: e.target.checked }, e.target.checked ? 'Jahresrückblick eingeschaltet' : 'Jahresrückblick ausgeschaltet'));
