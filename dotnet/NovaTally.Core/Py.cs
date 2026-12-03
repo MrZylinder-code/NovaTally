@@ -83,6 +83,24 @@ public static class Py
         _ => true,
     };
 
+    /// <summary><c>bool(x)</c> für einen gespeicherten JSON-Wert (z. B. eine Einstellung).</summary>
+    public static bool JsonTruthy(System.Text.Json.Nodes.JsonNode? n) => n switch
+    {
+        null => false,
+        System.Text.Json.Nodes.JsonArray a => a.Count > 0,
+        System.Text.Json.Nodes.JsonObject o => o.Count > 0,
+        System.Text.Json.Nodes.JsonValue v => v.GetValueKind() switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False or JsonValueKind.Null => false,
+            JsonValueKind.String => v.GetValue<string>().Length > 0,
+            JsonValueKind.Number => v.TryGetValue<double>(out var d) ? d != 0
+                : v.TryGetValue<JsonElement>(out var e) && e.GetDouble() != 0,
+            _ => true,
+        },
+        _ => true,
+    };
+
     /// <summary><c>isinstance(x, (int, float)) and not isinstance(x, bool)</c>.</summary>
     public static bool IsNumber(object? x) => x is BigInteger or double or long or int;
 

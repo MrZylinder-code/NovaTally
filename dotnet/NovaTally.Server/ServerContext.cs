@@ -5,44 +5,6 @@ using NovaTally.Core.Library;
 
 namespace NovaTally.Server;
 
-/// <summary>Was der Server vom Tracker braucht (Lauf 3: echte Umsetzung mit Prozessen).</summary>
-public interface ITrackerControl
-{
-    /// <summary>Hat der Tracker die Bibliothek schon einmal eingelesen? (Python: <c>last_scan is not None</c>)</summary>
-    bool HasScanned { get; }
-
-    /// <summary>Die zuletzt eingelesene Bibliothek.</summary>
-    IReadOnlyList<LibraryEntry> Entries { get; }
-
-    /// <summary>Sofort einmal prüfen (z. B. nach Ausschließen oder Pausieren).</summary>
-    void Tick();
-
-    /// <summary>Bibliothek beim nächsten Durchlauf neu einlesen.</summary>
-    void ForceRescan();
-
-    /// <summary>Nach dem Zusammenführen: laufende Sitzungen des alten Schlüssels zählen für den neuen.</summary>
-    void Rekey(string oldKey, string newKey);
-
-    /// <summary>Prozess einem Spiel zuordnen → (Schlüssel, Spielname) oder null.</summary>
-    (string Key, string Name)? Match(string? name, string exe);
-}
-
-/// <summary>Laufende Prozesse (Lauf 3: <c>QueryFullProcessImageName</c>).</summary>
-public interface IProcessSource
-{
-    IEnumerable<(int Pid, string? Name, string? Exe)> Snapshot();
-}
-
-/// <summary>Autostart mit Windows (Lauf 3: Run-Schlüssel).</summary>
-public interface IAutostart
-{
-    bool Supported { get; }
-
-    bool IsEnabled();
-
-    void SetEnabled(bool enabled);
-}
-
 /// <summary>Updates prüfen und installieren.</summary>
 public interface IUpdateService
 {
@@ -55,20 +17,6 @@ public interface IUpdateService
     /// <summary>Update ausführen: Befehl für den Neustart der neuen Version – oder null, wenn ein Installer übernimmt
     /// (dann beendet sich NovaTally nur). Wirft <see cref="UpdateError"/>.</summary>
     IReadOnlyList<string>? Install(JsonObject info);
-}
-
-/// <summary>Platzhalter, solange es keinen Autostart gibt (Linux, Demo, Lauf 2).</summary>
-public sealed class NoAutostart : IAutostart
-{
-    public static readonly NoAutostart Instance = new();
-
-    public bool Supported => false;
-
-    public bool IsEnabled() => false;
-
-    public void SetEnabled(bool enabled)
-    {
-    }
 }
 
 /// <summary>Updates über die GitHub-Releases. Installieren kommt mit der Windows-App (Lauf 3).</summary>

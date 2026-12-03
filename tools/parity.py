@@ -14,6 +14,9 @@ Szenen (je feste Uhrzeit):
   library       Bibliotheks-Parser (VDF, ACF, libraryfolders, Steam, Steam-Spielzeit, Epic, Unterordner, installierte
                 Programme, Gesamtscan, Zusammenfassung) auf dieselben Beispieldateien: `NovaTally.Cli library` gegen
                 novatally/library.py
+  tracker       dieselbe Folge von Prozess-Schnappschüssen, Zeitpunkten und Aktionen (Pause, Ausblenden, Zusammenführen,
+                manuelles Spiel, „nur dieses Programm“ …) an novatally.tracker.Tracker und am C#-Tracker
+                (`NovaTally.Cli tracker`); verglichen werden danach alle Tabellen beider Datenbanken
   http-post     dieselbe Folge von POST-Aufrufen (gültige und ungültige Eingaben) gegen beide Server; verglichen
                 werden die Antworten und danach der Inhalt beider Datenbanken, Sicherungen und Bilder
 
@@ -768,6 +771,151 @@ def library_scene(dotnet, tmp, report):
     report.append(("library", NOWS[0], count_values(expected), diffs))
 
 
+# ------------------------------------------------------------------ Tracker
+def tracker_steps(base):
+    """Ablauf für die Szene „tracker“: Schnappschüsse (pid, name, exe) und Aktionen, Zeiten ab base."""
+    sp = "/spiele"
+    hades, factorio = f"{sp}/steamapps/common/Hades II", f"{sp}/steamapps/common/Factorio"
+    indie, bonus, lol = f"{sp}/Indie", f"{sp}/Indie/Bonus", f"{sp}/Riot Games/League of Legends"
+    uni = f"{sp}/Ünïcødé 🎮 Spiel"
+    noise = [(4, "System", None), (900, "explorer.exe", "/windows/explorer.exe"), (901, "x", None),
+             (902, "steam.exe", f"{sp}/steam.exe"), (903, "UnityCrashHandler64.exe", f"{hades}/UnityCrashHandler64.exe"),
+             (904, "setup.exe", f"{factorio}/setup.exe"), (905, "vgc.exe", f"{indie}/vgc.exe"),
+             (906, "Indie2.exe", f"{sp}/Indie2/Indie2.exe")]
+    h = [(100, "Hades2.exe", f"{hades}/Ship/Hades2.exe"), (101, "helper.exe", f"{hades}/tools/helper.exe")]
+    f_launcher = (200, "launcher.exe", f"{factorio}/launcher.exe")
+    f_game = (201, "factorio.exe", f"{factorio}/bin/Factorio.EXE")
+    client = [(300, "LeagueClient.exe", f"{lol}/LeagueClient.exe"), (301, "LeagueClientUx.exe", f"{lol}/LeagueClientUx.exe")]
+    match = (302, "League of Legends.exe", f"{lol}/Game/League of Legends.exe")
+    b = (400, "b.exe", f"{bonus}/b.exe")
+    i = (401, "i.exe", f"{indie}/i.exe")
+    u = (500, "Spiel – Ü.exe", f"{uni}/Spiel – Ü.exe")
+    manual_exe = "/irgendwo/MeinSpiel/game.exe"
+
+    def ticks(a, z, procs, step=5):
+        return {"op": "ticks", "from": base + a, "to": base + z, "step": step, "procs": [list(p) for p in procs]}
+
+    def tick(t, procs=None):
+        d = {"op": "tick", "t": base + t}
+        if procs is not None:
+            d["procs"] = [list(p) for p in procs]
+        return d
+
+    return [
+        ticks(0, 300, noise + h),                                  # Hades mit Hilfsprogramm
+        ticks(305, 400, noise + h[1:] + [f_launcher]),              # nur noch das Hilfsprogramm, dazu Factorio
+        ticks(405, 440, noise + [f_launcher]),                      # Hades endet
+        tick(445, noise),                                           # Factorio endet
+        ticks(450, 900, noise + h + [u], step=7),                   # Unicode-Ordner
+        ticks(4300, 4330, noise + [i]),                             # nach einer Lücke: Indie 30 s – zu kurz, verworfen
+        ticks(4500, 4800, noise + h + [u]),                         # Standby-Lücke
+        tick(4860, noise + h),                                      # kleine Verzögerung, keine Lücke
+        {"op": "setting", "key": "paused", "value": True},
+        ticks(4865, 5000, noise + h),
+        {"op": "setting", "key": "paused", "value": False},
+        ticks(5005, 5200, noise + h),
+        {"op": "ignore", "key": "steam:1145350", "value": True},    # Hades ausgeblendet
+        ticks(5205, 5400, noise + h),
+        {"op": "ignore", "key": "steam:1145350", "value": False},
+        ticks(5405, 5600, noise + h),
+        {"op": "manual", "exe": manual_exe, "name": "Mein Spiel"},
+        ticks(5605, 5800, noise + [(600, "game.exe", manual_exe)]),
+        ticks(5805, 6000, noise + [(601, "GAME.exe", None)]),       # ohne lesbaren Pfad: über den Namen
+        ticks(6005, 6700, noise + client),                          # LoL: nur der Client
+        ticks(6705, 8200, noise + client + [match], step=10),       # Match
+        ticks(8210, 8600, noise + client),
+        ticks(8605, 9000, noise + [b]),                             # Bonus läuft
+        {"op": "merge", "src": "folder:bonus", "dst": "folder:indie", "name": "Indie", "t": base + 9001},
+        ticks(9005, 9300, noise + [b, i]),                          # alter und neuer Ordner zählen fürs Ziel
+        {"op": "only_exe", "key": "steam:427520", "exe": "Factorio.exe"},
+        ticks(9305, 9700, noise + [f_launcher]),                    # nur der Launcher: zählt nicht
+        ticks(9705, 10100, noise + [f_launcher, f_game]),
+        {"op": "only_exe", "key": "steam:427520", "exe": None},
+        ticks(10105, 10300, noise + [f_launcher]),
+        {"op": "setting", "key": "extra_folders", "value": ["/mehr"]},
+        {"op": "rescan"},
+        ticks(10305, 10500, noise + h + [i]),
+        {"op": "close_all", "t": base + 10502},
+        ticks(10600, 10800, noise + h + client + [match]),          # bleibt offen
+    ]
+
+
+def tracker_scene(dotnet, tmp, now, report):
+    from unittest import mock
+
+    from novatally.tracker import Tracker
+
+    tmp.mkdir()
+    sp = "/spiele"
+    entries = [[f"{sp}/steamapps/common/Hades II", "steam:1145350", "Hades II", "steam", "1145350"],
+               [f"{sp}/steamapps/common/Factorio", "steam:427520", "Factorio", "steam", "427520"],
+               [f"{sp}/Indie", "folder:indie", "Indie", "custom", None],
+               [f"{sp}/Indie/Bonus", "folder:bonus", "Bonus", "custom", None],
+               [f"{sp}/Riot Games/League of Legends", "folder:lol", "League of Legends", "riot", None],
+               [f"{sp}/Ünïcødé 🎮 Spiel/", "folder:uni", "Ünïcødé 🎮", "custom", None]]
+    steps = tracker_steps(now)
+    py_db, cs_db = tmp / "py.db", tmp / "cs.db"
+    # Python
+    clock = [0.0]
+
+    class Src:
+        procs = []
+
+        def snapshot(self):
+            return [tuple(p) for p in self.procs]
+
+    src = Src()
+    with mock.patch("time.time", lambda: clock[0]):
+        db = Database(py_db)
+        tr = Tracker(db, src, scan=lambda extra: [library.LibraryEntry(*e) for e in entries], clock=lambda: clock[0])
+        for step in steps:
+            if "t" in step:
+                clock[0] = step["t"]
+            if "procs" in step:
+                src.procs = step["procs"]
+            op = step["op"]
+            if op == "tick":
+                tr.tick(clock[0])
+            elif op == "ticks":
+                x = step["from"]
+                while x <= step["to"]:
+                    clock[0] = x
+                    tr.tick(x)
+                    x += step["step"]
+            elif op == "setting":
+                db.set_setting(step["key"], step["value"])
+            elif op == "ignore":
+                db.set_ignored(db.game_by_key(step["key"])["id"], step["value"])
+            elif op == "merge":
+                a = db.game_by_key(step["src"])
+                b = db.game_by_key(step["dst"]) or db.get_or_create_game(step["dst"], step["name"], "custom")
+                db.merge_games(a["id"], b["id"])
+                tr.rekey(a["key"], b["key"])
+            elif op == "manual":
+                db.add_manual_game(step["exe"], step["name"])
+                tr.force_rescan()
+            elif op == "only_exe":
+                db.set_only_exe(db.game_by_key(step["key"])["id"], step["exe"])
+            elif op == "rescan":
+                tr.force_rescan()
+            elif op == "close_all":
+                tr.close_all(clock[0])
+            else:
+                raise ValueError(op)
+        db.close()
+    # C#
+    spec = tmp / "tracker.json"
+    spec.write_text(json.dumps({"db": str(cs_db), "entries": entries, "steps": steps}, ensure_ascii=False), encoding="utf-8")
+    cs(dotnet, "tracker", spec)
+    expected, actual = dump_tables(py_db), dump_tables(cs_db)
+    diffs = []
+    compare(expected, actual, "", diffs)
+    sessions = len(expected.get("sessions", []))
+    if sessions < 15:
+        diffs.append(f"zu wenige Sitzungen im Ablauf ({sessions}) – Szene prüft zu wenig")
+    report.append(("tracker", now, count_values(expected), diffs))
+
+
 GENERIC_ENV = ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "windir", "APPDATA", "LOCALAPPDATA",
                "USERPROFILE", "PROGRAMDATA", "PUBLIC")
 
@@ -824,7 +972,10 @@ def main():
             check(dotnet, fixture.stem, path, NOWS[0], report)
         # 5. Bibliotheks-Parser
         library_scene(dotnet, tmp / "library", report)
-        # 6. Beide Server über HTTP
+        # 6. Tracker: dieselben Prozesse und Zeitpunkte, danach dieselbe Datenbank
+        for now in NOWS:
+            tracker_scene(dotnet, tmp / datetime.fromtimestamp(now).strftime("tracker-%Y%m%d"), now, report)
+        # 7. Beide Server über HTTP
         for now in NOWS:
             folder = tmp / datetime.fromtimestamp(now).strftime("http-%Y%m%d")
             folder.mkdir()
