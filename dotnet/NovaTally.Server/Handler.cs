@@ -287,6 +287,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             review["due"] = Stats.WeeklyDue(review, Db.GetSettingJson("last_weekly_seen"), enabled);
             return Json(review);
         }
+        if (path == "/api/yearly")
+            return Json(Yearly(query.GetValueOrDefault("year")?[0], now));
         var m = GameRoute().Match(path);
         if (m.Success)
             return Json(Stats.GameDetail(Db, Id(m.Groups[1].Value), now, ctx.Tz) ?? throw new ApiError(404, "Spiel nicht gefunden"));
@@ -317,6 +319,25 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             return Json(PublicUpdate(info));
         }
         throw new ApiError(404, "Unbekannter Endpunkt");
+    }
+
+    /// <summary>Jahresrückblick: ohne Jahr das passende (<see cref="Stats.DefaultYear"/>), sonst 2000 bis heute.</summary>
+    private JsonObject Yearly(string? raw, double now)
+    {
+        var today = ctx.Tz.DateOf(now);
+        var years = Stats.YearsWithData(Db, now, ctx.Tz);
+        int year;
+        if (raw is null)
+            year = Stats.DefaultYear(today, years);
+        else if (!YearPattern().IsMatch(raw) || (year = int.Parse(raw, CultureInfo.InvariantCulture)) < 2000 || year > today.Year)
+            throw new ApiError(400, "Jahr (JJJJ) zwischen 2000 und heute erwartet");
+        var review = Stats.YearlyReview(Db, year, now, ctx.Tz);
+        bool enabled = SettingTrue("yearly_review", true);
+        review["enabled"] = enabled;
+        review["due"] = Stats.YearlyDue(review, Db.GetSettingJson("last_yearly_seen"), today, enabled);
+        review["window"] = Stats.YearlyWindow(today);
+        review["years"] = new JsonArray(years.Select(y => (JsonNode?)y).ToArray());
+        return review;
     }
 
     private static JsonObject PublicUpdate(JsonObject info)
@@ -397,6 +418,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             ["steam_import"] = PriorJson(Db.PriorInfo("steam"), !ctx.Demo),
             ["tray_show_game"] = SettingTrue("tray_show_game", true),
             ["weekly_review"] = SettingTrue("weekly_review", true),
+            ["yearly_review"] = SettingTrue("yearly_review", true),
             ["break_reminder_hours"] = Core.Desktop.TrayText.BreakHours(Db.GetSettingJson("break_reminder_hours", 0)),
             ["backup"] = BackupInfoJson(),
             ["update_mode"] = ctx.Updates.Mode(),
@@ -636,6 +658,22 @@ internal sealed partial class Handler(ServerContext ctx, int port)
                     Db.SetSetting("last_weekly_seen", JsonValue.Create(w));
                 return Json(Ok());
             }
+            case "/api/yearly/seen":
+            {
+                // ohne Jahr: das Jahr im Zeitfenster (sonst das, das die Ansicht ohne Angabe zeigt)
+                var today = ctx.Tz.DateOf(ctx.Now());
+                object? raw = body.Get("year");
+                int year;
+                if (raw is null)
+                    year = Stats.YearlyWindow(today) ?? Stats.DefaultYear(today, Stats.YearsWithData(Db, ctx.Now(), ctx.Tz));
+                else if (raw is BigInteger b && b >= 2000 && b <= today.Year)
+                    year = (int)b;
+                else
+                    throw new ApiError(400, "Jahr (JJJJ) zwischen 2000 und heute erwartet");
+                if (Stats.SeenYear(Db.GetSettingJson("last_yearly_seen")) is not int seen || year > seen)  // nie zurückdrehen
+                    Db.SetSetting("last_yearly_seen", JsonValue.Create(year));
+                return Json(Ok());
+            }
             case "/api/backup":
             {
                 string where;
@@ -771,6 +809,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             Db.SetSetting("update_auto", JsonValue.Create(Py.Truthy(body["update_auto"])));
         if (body.ContainsKey("weekly_review"))
             Db.SetSetting("weekly_review", JsonValue.Create(Py.Truthy(body["weekly_review"])));
+        if (body.ContainsKey("yearly_review"))
+            Db.SetSetting("yearly_review", JsonValue.Create(Py.Truthy(body["yearly_review"])));
         if (body.ContainsKey("tray_show_game"))
         {
             Db.SetSetting("tray_show_game", JsonValue.Create(Py.Truthy(body["tray_show_game"])));
@@ -829,6 +869,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}\z")]
     private static partial Regex WeekPattern();
+
+    [GeneratedRegex(@"^[0-9]{4}\z")]
+    private static partial Regex YearPattern();
 
     internal static string AssemblyName => Assembly.GetExecutingAssembly().GetName().Name ?? "";
 }

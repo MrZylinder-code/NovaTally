@@ -46,6 +46,7 @@ function esc(s) {
 /* ================================================================ Formate */
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const MON = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const WD_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];  // 0 = Montag
 const MON_LONG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
@@ -451,6 +452,7 @@ const routes = {
   spiele: arg => (arg ? renderGame(arg) : renderGames()),
   verlauf: renderHistory,
   einstellungen: renderSettings,
+  jahr: renderYear,
 };
 async function route() {
   const [page, arg] = (location.hash.replace(/^#\/?/, '') || 'uebersicht').split('/');
@@ -507,15 +509,18 @@ const RANGES = [['7', '7 T'], ['30', '30 T'], ['90', '90 T'], ['365', '1 J'], ['
 
 async function renderOverview() {
   const key = location.hash;
-  const [o, weekly] = await Promise.all([api('overview?range=' + state.range), api('weekly').catch(() => null),
-    state.status ? null : refreshStatus()]);
+  const month = new Date(nowSec() * 1000).getMonth();  // Jahresrückblick nur im Dezember/Januar abfragen – ob er fällig ist, sagt der Server
+  const [o, weekly, yearly] = await Promise.all([api('overview?range=' + state.range), api('weekly').catch(() => null),
+    month === 11 || month === 0 ? api('yearly').catch(() => null) : null, state.status ? null : refreshStatus()]);
   if (!isCurrent(key)) return;
   const s = state.status || {};
   const today = new Date();
   const longest = o.longest_session;
   main.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Übersicht</h1><div class="sub">${esc(fmtDay(today, true))}</div></div></div>
+    <div class="page-head"><div><h1>Übersicht</h1><div class="sub">${esc(fmtDay(today, true))}</div></div>
+      <a class="btn small ghost" href="#/jahr" id="open-yearly">Jahresrückblick</a></div>
     ${s.tracker_note ? `<div class="banner">ℹ️ ${esc(s.tracker_note)}</div>` : ''}
+    ${yearly && yearly.due ? yearlyTeaserHtml(yearly) : ''}
     ${weekly && weekly.due ? weeklyHtml(weekly) : ''}
     <div class="hero">
       <div class="card now-card" id="now-card"></div>
@@ -555,6 +560,7 @@ async function renderOverview() {
 
   renderNowCard($('#now-card'));
   if (weekly && weekly.due) wireWeekly(weekly);
+  if (yearly && yearly.due) wireYearlyTeaser(yearly);
   // Top-Spiele
   const top = $('#top-list');
   const maxTop = Math.max(1, ...o.top.map(g => g.seconds));
@@ -628,6 +634,204 @@ function wireWeekly(w) {
     card.remove();
     await act(() => api('weekly/seen', { week: w.week }));
   });
+}
+
+/* ================================================================ Jahresrückblick */
+/* Im Dezember (und im Januar fürs Vorjahr) einmal als Hinweis oben in der Übersicht; jederzeit unter #/jahr. */
+function yearlyTeaserHtml(y) {
+  const best = y.top[0];
+  return `<div class="card yearly-teaser" id="yearly-teaser">
+    <div class="yt-icon" aria-hidden="true">${y.year}</div>
+    <div class="yt-text"><div class="weekly-label">Jahresrückblick</div>
+      <div class="yt-title">Dein Spielejahr ${y.year} ist da</div>
+      <div class="sub">${esc(fmtDur(y.total))} gespielt · ${y.games} ${y.games === 1 ? 'Spiel' : 'Spiele'}${best ? ' · Nr. 1: ' + esc(best.name) : ''}</div></div>
+    <a class="btn primary" href="#/jahr/${y.year}" id="yearly-open">Ansehen</a>
+    <button class="icon-btn" id="yearly-close" title="Hinweis schließen" aria-label="Hinweis schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>`;
+}
+function wireYearlyTeaser(y) {
+  const card = $('#yearly-teaser');
+  if (!card) return;
+  $('#yearly-close').addEventListener('click', async () => {
+    card.remove();
+    await act(() => api('yearly/seen', { year: y.year }));
+  });
+}
+
+function pctChange(now, before) {
+  if (!before) return null;
+  return Math.round((now - before) / before * 100);
+}
+function yearCompareHtml(y) {
+  if (y.previous == null) return `Für ${y.year - 1} gibt es keine Spielzeit zum Vergleich.`;
+  const p = pctChange(y.total, y.previous);
+  if (Math.abs(p) < 1) return `Genauso viel wie ${y.year - 1} (${esc(fmtDur(y.previous))}).`;
+  return `<span class="${p > 0 ? 'up' : 'down'}">${p > 0 ? '▲' : '▼'} ${nf0.format(Math.abs(p))} %</span> ${p > 0 ? 'mehr' : 'weniger'} als ${y.year - 1} (${esc(fmtDur(y.previous))}).`;
+}
+
+async function renderYear(arg) {
+  const key = location.hash;
+  const y = await api('yearly' + (arg ? '?year=' + encodeURIComponent(arg) : ''));
+  if (!isCurrent(key)) return;
+  state.yearly = y;
+  if (y.due) api('yearly/seen', { year: y.year }).catch(() => null);  // angesehen: der Hinweis verschwindet
+  const years = y.years.includes(y.year) ? y.years : y.years.concat([y.year]).sort();
+  const today = new Date(nowSec() * 1000), thisYear = today.getFullYear();
+  const daysSoFar = y.year === thisYear ? Math.round((new Date(thisYear, today.getMonth(), today.getDate()) - new Date(thisYear, 0, 1)) / 86400000) + 1 : y.days;
+  const span = y.year === thisYear ? `1. Januar bis heute` : `1. Januar – 31. Dezember ${y.year}`;
+  const ls = y.longest_session;
+  const bestMonth = y.best_month != null ? y.months[y.best_month] : null;
+  const maxTop = Math.max(1, ...y.top.map(g => g.seconds));
+  main.innerHTML = `<div class="page" id="yearly">
+    <div class="page-head"><div><h1>Dein Spielejahr ${y.year}</h1><div class="sub">${esc(span)}</div></div>
+      <div class="games-tools">
+        ${years.length > 1 ? `<div class="seg" id="year-pick">${years.map(v => `<button data-v="${v}" class="${v === y.year ? 'active' : ''}">${v}</button>`).join('')}</div>` : ''}
+        <button class="btn" id="year-save" ${y.total ? '' : 'disabled'}>Als Bild speichern</button>
+      </div></div>
+    ${y.total ? `
+    <div class="card year-hero">
+      <div><div class="weekly-label">Gesamtzeit</div>
+        <div class="year-total">${kpiHtml(y.total)}</div>
+        <div class="weekly-cmp">${yearCompareHtml(y)}</div></div>
+      <div class="year-kpis">
+        <div><div class="label">Spieltage</div><div class="value">${nf0.format(y.active_days)}</div><div class="hint">von ${y.year === thisYear ? 'bisher ' : ''}${daysSoFar} Tagen</div></div>
+        <div><div class="label">Spiele</div><div class="value">${nf0.format(y.games)}</div><div class="hint">${y.discovered.length} neu entdeckt</div></div>
+        <div><div class="label">Sitzungen</div><div class="value">${nf0.format(y.sessions)}</div><div class="hint">Ø ${esc(fmtDur(y.total / Math.max(1, y.sessions)))}</div></div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="card fact"><div class="label">Längste Sitzung</div><div class="value">${ls ? esc(fmtDur(ls.seconds)) : '–'}</div><div class="hint">${ls ? esc(ls.game.name) + ' · ' + esc(fmtDate(ls.start, true)) : '&nbsp;'}</div></div>
+      <div class="card fact"><div class="label">Längste Serie</div><div class="value">${y.longest_streak} ${y.longest_streak === 1 ? 'Tag' : 'Tage'}</div><div class="hint">am Stück gespielt</div></div>
+      <div class="card fact"><div class="label">Aktivster Monat</div><div class="value">${bestMonth ? MON_LONG[y.best_month] : '–'}</div><div class="hint">${bestMonth ? esc(fmtDur(bestMonth.seconds)) : '&nbsp;'}</div></div>
+      <div class="card fact"><div class="label">Aktivster Wochentag</div><div class="value">${y.best_weekday != null ? WD_LONG[y.best_weekday] : '–'}</div><div class="hint">${y.best_weekday != null ? esc(fmtDur(y.weekdays[y.best_weekday])) + ' insgesamt' : '&nbsp;'}</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="card"><div class="card-head"><h2>Top ${y.top.length}</h2><div class="meta">meistgespielt ${y.year}</div></div>
+        <div class="top-list" id="year-top">${y.top.map((g, i) => `<a class="top-row year-row" href="#/spiele/${g.id}"><b class="rank">${i + 1}</b>${coverHtml(g, 'thumb')}
+          <div style="min-width:0"><div class="name">${esc(g.name)}</div><div class="bar" style="width:${(g.seconds / maxTop * 100).toFixed(1)}%;background:${seriesColor(g.slot)}"></div></div>
+          <div class="val">${esc(fmtDur(g.seconds))}</div></a>`).join('')}</div></div>
+      <div class="card"><div class="card-head"><h2>Monat für Monat</h2><div class="meta">Farbe: meistgespieltes Spiel</div></div>
+        <div class="chart" id="chart-year"></div></div>
+    </div>
+    <div class="card"><div class="card-head"><h2>Neu entdeckt</h2><div class="meta">${y.discovered.length} ${y.discovered.length === 1 ? 'Spiel' : 'Spiele'} zum ersten Mal gespielt</div></div>
+      ${y.discovered.length ? `<div class="year-new">${y.discovered.map(g => `<a class="year-new-item" href="#/spiele/${g.id}">${coverHtml(g, 'thumb')}<div style="min-width:0"><div class="name">${esc(g.name)}</div><div class="d">ab ${esc(fmtDateShort(g.first))} · ${esc(fmtDur(g.seconds))}</div></div></a>`).join('')}</div>`
+        : '<div class="empty">Keine neuen Spiele in diesem Jahr.</div>'}
+    </div>` : `<div class="card empty">${y.year} hast du (noch) nicht gespielt.</div>`}
+  </div>`;
+  wireCovers(main);
+  $$('#year-pick button').forEach(b => b.addEventListener('click', () => { location.hash = '#/jahr/' + b.dataset.v; }));
+  $('#year-save').addEventListener('click', () => act(async () => downloadBlob(await yearPosterBlob(y), `novatally-spielejahr-${y.year}.png`), 'Bild wird gespeichert'));
+  state.redraw = () => {
+    const el = $('#chart-year');
+    if (el) monthTopChart(el, y.months);
+  };
+  state.redraw();
+}
+
+/** Säulen je Monat in der Farbe des meistgespielten Spiels. */
+function monthTopChart(el, months) {
+  const width = Math.max(260, el.clientWidth), height = 250;
+  const m = { l: 56, r: 6, t: 10, b: 28 };
+  const { pw, y, grid } = frame(width, height, Math.max(...months.map(x => x.seconds), 0), m);
+  const band = pw / 12, bw = Math.max(2, Math.min(band * 0.62, 30)), base = y(0);
+  let bars = '', hits = '', labels = '';
+  months.forEach((mo, i) => {
+    const x = m.l + i * band + (band - bw) / 2;
+    if (mo.seconds > 0) bars += `<path d="${barPath(x, y(mo.seconds), bw, base - y(mo.seconds))}" style="fill:${seriesColor(mo.top && mo.top.slot)}"/>`;
+    hits += `<rect class="hit" data-i="${i}" x="${m.l + i * band}" y="${m.t}" width="${band}" height="${base - m.t}"/>`;
+    labels += `<text class="axis" x="${m.l + i * band + band / 2}" y="${height - 8}" text-anchor="middle">${MON[i].slice(0, band < 30 ? 1 : 3)}</text>`;
+  });
+  el.innerHTML = `<svg width="${width}" height="${height}" role="img" aria-label="Spielzeit pro Monat">${grid}${bars}${labels}${hits}</svg>`;
+  $$('.hit', el).forEach(r => bindTip(r, () => {
+    const mo = months[+r.dataset.i], d = parseDay(mo.start);
+    return `<div class="tt-title">${MON_LONG[d.getMonth()]} ${d.getFullYear()}</div>` +
+      (mo.seconds > 0 ? ttRow(null, 'Gesamt', fmtDur(mo.seconds)) + ttRow(seriesColor(mo.top && mo.top.slot), mo.top ? mo.top.name : 'Andere', fmtDur(mo.top ? mo.top.seconds : 0))
+        : '<div class="muted">Nicht gespielt</div>');
+  }));
+}
+
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/** Der Rückblick als eigenständiges SVG (feste Farben des aktuellen Designs, keine Bilder) – Grundlage für das PNG. */
+function yearPosterSvg(y) {
+  const cs = getComputedStyle(document.documentElement);
+  const c = n => cs.getPropertyValue(n).trim() || '#888';
+  const col = slot => c(slot ? `--s${slot}` : '--s-other');
+  const W = 1080, H = 1350, P = 72;
+  const font = 'font-family="Segoe UI, system-ui, -apple-system, sans-serif"';
+  const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+  const t = (x, yy, size, fill, text, extra = '') => `<text x="${x}" y="${yy}" font-size="${size}" fill="${fill}" ${extra}>${esc(text)}</text>`;
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ${font}>
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c('--accent')}" stop-opacity=".28"/><stop offset=".55" stop-color="${c('--bg')}" stop-opacity="0"/></linearGradient></defs>
+    <rect width="${W}" height="${H}" fill="${c('--bg')}"/><rect width="${W}" height="${H}" fill="url(#g)"/>`;
+  out += t(P, 110, 26, c('--accent'), 'NOVATALLY · JAHRESRÜCKBLICK', 'font-weight="700" letter-spacing="3"');
+  out += t(P, 190, 64, c('--text'), `Dein Spielejahr ${y.year}`, 'font-weight="700"');
+  const hours = Math.floor(y.total / 3600);
+  out += t(P, 320, 120, c('--text'), hours >= 1 ? `${nf0.format(hours)} Std` : fmtDur(y.total), 'font-weight="800"');
+  const cmp = y.previous == null ? 'gespielt' : (() => {
+    const p = pctChange(y.total, y.previous);
+    return Math.abs(p) < 1 ? `gespielt – genauso viel wie ${y.year - 1}` : `gespielt – ${p > 0 ? '+' : '−'}${nf0.format(Math.abs(p))} % gegenüber ${y.year - 1}`;
+  })();
+  out += t(P, 372, 30, c('--text-2'), cmp);
+  // Kennzahlen
+  const ls = y.longest_session;
+  const stats = [['Spieltage', nf0.format(y.active_days)], ['Spiele', nf0.format(y.games)],
+    ['Längste Serie', `${y.longest_streak} ${y.longest_streak === 1 ? 'Tag' : 'Tage'}`], ['Längste Sitzung', ls ? fmtDur(ls.seconds) : '–']];
+  const bw = (W - 2 * P - 3 * 20) / 4;
+  stats.forEach(([label, value], i) => {
+    const x = P + i * (bw + 20);
+    out += `<rect x="${x}" y="420" width="${bw}" height="120" rx="18" fill="${c('--card')}" stroke="${c('--border')}"/>`;
+    out += t(x + 22, 462, 22, c('--muted'), label);
+    out += t(x + 22, 512, value.length > 9 ? 26 : 34, c('--text'), short(value, 14), 'font-weight="700"');
+  });
+  // Top 5
+  out += t(P, 610, 26, c('--muted'), `TOP ${y.top.length}`, 'font-weight="700" letter-spacing="2"');
+  const maxTop = Math.max(1, ...y.top.map(g => g.seconds));
+  y.top.forEach((g, i) => {
+    const yy = 650 + i * 62;
+    out += t(P, yy + 28, 30, c('--muted'), String(i + 1), 'font-weight="700"');
+    out += t(P + 44, yy + 28, 30, c('--text'), short(g.name, 34), 'font-weight="600"');
+    out += t(W - P, yy + 28, 28, c('--text-2'), fmtDur(g.seconds), 'text-anchor="end"');
+    out += `<rect x="${P + 44}" y="${yy + 40}" width="${Math.max(6, (W - 2 * P - 44) * g.seconds / maxTop)}" height="8" rx="4" fill="${col(g.slot)}"/>`;
+  });
+  // Monate
+  out += t(P, 1000, 26, c('--muted'), 'MONAT FÜR MONAT', 'font-weight="700" letter-spacing="2"');
+  const maxM = Math.max(1, ...y.months.map(m => m.seconds)), cw = (W - 2 * P) / 12, chartTop = 1025, chartH = 150;
+  y.months.forEach((m, i) => {
+    const h = m.seconds > 0 ? Math.max(4, chartH * m.seconds / maxM) : 0, x = P + i * cw + cw * 0.18;
+    out += `<rect x="${x}" y="${chartTop}" width="${cw * 0.64}" height="${chartH}" rx="8" fill="${c('--card-2')}"/>`;
+    if (h) out += `<rect x="${x}" y="${chartTop + chartH - h}" width="${cw * 0.64}" height="${h}" rx="8" fill="${col(m.top && m.top.slot)}"/>`;
+    out += t(P + i * cw + cw / 2, chartTop + chartH + 34, 22, c('--muted'), MON[i], 'text-anchor="middle"');
+  });
+  const bm = y.best_month != null ? MON_LONG[y.best_month] : '–', bwd = y.best_weekday != null ? WD_LONG[y.best_weekday] : '–';
+  out += t(P, 1285, 26, c('--text-2'), `Aktivster Monat: ${bm} · Lieblingstag: ${bwd} · Neu entdeckt: ${y.discovered.length}`);
+  return out + '</svg>';
+}
+
+/** SVG → Canvas → PNG, alles im Browser. */
+async function yearPosterBlob(y) {
+  const url = URL.createObjectURL(new Blob([yearPosterSvg(y)], { type: 'image/svg+xml' }));
+  try {
+    const img = await new Promise((ok, bad) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => bad(new Error('Das Bild konnte nicht erzeugt werden.'));
+      i.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || 1080;
+    canvas.height = img.naturalHeight || 1350;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    return await new Promise((ok, bad) => canvas.toBlob(b => (b ? ok(b) : bad(new Error('Das Bild konnte nicht erzeugt werden.'))), 'image/png'));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /* ================================================================ Spiele */
@@ -882,7 +1086,8 @@ async function renderHistory() {
     g.sum += s.end - s.start;
   }
   main.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Verlauf</h1><div class="sub">Alle Sitzungen nach Tagen</div></div></div>
+    <div class="page-head"><div><h1>Verlauf</h1><div class="sub">Alle Sitzungen nach Tagen</div></div>
+      <a class="btn small ghost" href="#/jahr">Jahresrückblick</a></div>
     ${groups.length ? groups.map(g => `<div class="card day-group">
       <div class="day-head"><h3>${esc(fmtDay(parseDay(g.key), true))}</h3><div class="sum">${esc(fmtDur(g.sum))}</div></div>
       ${g.items.map(s => `<a class="sess-row" href="#/spiele/${s.game.id}">
@@ -923,6 +1128,8 @@ async function renderSettings() {
             <div class="seg" id="set-break">${[[0, 'Aus'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']].map(([v, l]) => `<button data-v="${v}" class="${st.break_reminder_hours === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
           <div class="set-row"><div><div class="t">Wochenrückblick</div><div class="d">Zeigt zu Wochenbeginn einmal die Vorwoche in der Übersicht.</div></div>
             <label class="switch"><input type="checkbox" id="set-weekly" ${st.weekly_review ? 'checked' : ''}><span></span></label></div>
+          <div class="set-row"><div><div class="t">Jahresrückblick</div><div class="d">Weist im Dezember (und im Januar fürs Vorjahr) einmal auf „Dein Spielejahr“ hin. Über die Übersicht jederzeit aufrufbar.</div></div>
+            <label class="switch"><input type="checkbox" id="set-yearly" ${st.yearly_review ? 'checked' : ''}><span></span></label></div>
           <div class="set-row"><div><div class="t">Design</div><div class="d">Dunkel, hell oder wie Windows.</div></div>
             <div class="seg" id="set-theme">${[['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
         </div>
@@ -978,6 +1185,7 @@ async function renderSettings() {
   $('#update-check').addEventListener('click', () => checkForUpdate());
   $('#set-paused').addEventListener('change', e => post({ paused: e.target.checked }, e.target.checked ? 'Tracking pausiert' : 'Tracking läuft wieder'));
   $('#set-weekly').addEventListener('change', e => post({ weekly_review: e.target.checked }, e.target.checked ? 'Wochenrückblick eingeschaltet' : 'Wochenrückblick ausgeschaltet'));
+  $('#set-yearly').addEventListener('change', e => post({ yearly_review: e.target.checked }, e.target.checked ? 'Jahresrückblick eingeschaltet' : 'Jahresrückblick ausgeschaltet'));
   $('#set-tray-game').addEventListener('change', e => post({ tray_show_game: e.target.checked }, e.target.checked ? 'Tray-Symbol zeigt das laufende Spiel' : 'Tray-Symbol zeigt kein Spiel'));
   $$('#set-break button').forEach(b => b.addEventListener('click', async () => {
     const hours = +b.dataset.v;

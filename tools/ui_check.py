@@ -1,7 +1,8 @@
 """Oberfläche im Browser prüfen: NovaTally 2.0 (C#) mit Demo-Daten in headless Chromium.
 
-Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port, öffnet Übersicht (mit Wochenrückblick),
-Spieleliste, Spielseite, Sitzungen und Einstellungen und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
+Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port mit fester Uhrzeit (02.12.2026, damit der
+Jahresrückblick fällig ist), öffnet Übersicht (mit Wochen- und Jahresrückblick), Spieleliste, Spielseite, Sitzungen,
+Einstellungen und den Jahresrückblick (samt PNG-Export) und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
 Konsole und jeden Fehler im Browser-Log (z. B. CSP-Verstöße, fehlgeschlagene Anfragen). Optional Screenshots.
 
     python3 tools/ui_check.py [--out <ordner>] [--no-build]
@@ -49,11 +50,20 @@ PAGES = [
     # (Name, Hash, Element, das fertig geladen sein muss)
     ("uebersicht", "#/uebersicht", ".kpis"),
     ("wochenrueckblick", "#/uebersicht", "#weekly"),
+    ("jahreshinweis", "#/uebersicht", "#yearly-teaser"),
     ("spieleliste", "#/spiele", ".tile"),
     ("spielseite", "#/spiele/{game}", ".back"),
     ("sitzungen", "#/verlauf", ".sess-row"),
-    ("einstellungen", "#/einstellungen", "#set-weekly"),
+    ("einstellungen", "#/einstellungen", "#set-yearly"),
 ]
+
+# Erst nach dem Schließen der Hinweise: Der Jahresrückblick merkt sich beim Ansehen das Jahr
+LATER_PAGES = [
+    ("jahresrueckblick", "#/jahr", "#chart-year svg"),
+]
+
+# 02.12.2026 12:00 in Berlin: Dezember → Jahresrückblick 2026 fällig
+FIXED_NOW = "1796209200"
 
 
 def find_chromium():
@@ -183,7 +193,7 @@ def start_app(port, tmp):
     """NovaTally mit Demo-Daten starten; wartet, bis /api/ping antwortet."""
     env = dict(os.environ, TZ=os.environ.get("TZ", "Europe/Berlin"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                NOVATALLY_DATA=str(tmp / "daten"))  # eigener Datenordner: die echte Datenbank bleibt unberührt
-    cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port)]
+    cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port), "--now", FIXED_NOW]
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-NovaTally": "1"})
     for _ in range(150):
@@ -238,7 +248,9 @@ def main():
         for domain in ("Runtime", "Page", "Log"):
             cdp.call(f"{domain}.enable")
         base = f"http://127.0.0.1:{port}/"
-        for name, hash_, ready in PAGES:
+        clips = {"wochenrueckblick": "#weekly", "jahreshinweis": "#yearly-teaser"}
+
+        def visit(name, hash_, ready):
             before = len(cdp.problems)
             cdp.call("Page.navigate", url=base + hash_.format(game=game))
             ok = cdp.wait_for(ready)
@@ -254,7 +266,11 @@ def main():
             for msg in new:
                 print("     ", msg)
             if out:
-                cdp.screenshot(out / f"{name}.png", "#weekly" if name == "wochenrueckblick" and ok else None)
+                cdp.screenshot(out / f"{name}.png", clips.get(name) if ok else None)
+            return ok
+
+        for name, hash_, ready in PAGES:
+            visit(name, hash_, ready)
         # Wochenrückblick schließen: merkt sich die Woche (POST weekly/seen) und verschwindet
         cdp.call("Page.navigate", url=base + "#/uebersicht")
         if cdp.wait_for("#weekly-close"):
@@ -264,6 +280,30 @@ def main():
             print(f"{'OK ' if gone else 'ROT'} wochenrueckblick schließen")
             if not gone:
                 cdp.problems.append("Wochenrückblick lässt sich nicht schließen")
+        # Jahreshinweis schließen: merkt sich das Jahr (POST yearly/seen)
+        cdp.call("Page.navigate", url=base + "#/uebersicht")
+        if cdp.wait_for("#yearly-close"):
+            cdp.eval("document.querySelector('#yearly-close').click()")
+            cdp.pump(1.0)
+            gone = not cdp.eval("!!document.querySelector('#yearly-teaser')") and not api(port, "yearly")["due"]
+            print(f"{'OK ' if gone else 'ROT'} jahreshinweis schließen")
+            if not gone:
+                cdp.problems.append("Jahreshinweis lässt sich nicht schließen")
+        else:
+            cdp.problems.append("Jahreshinweis: #yearly-close fehlt")
+        for name, hash_, ready in LATER_PAGES:
+            visit(name, hash_, ready)
+        # Als Bild speichern: SVG → Canvas → PNG im Browser
+        png = cdp.eval("yearPosterBlob(state.yearly).then(b => new Promise(ok => { const r = new FileReader();"
+                       " r.onload = () => ok(b.type + '|' + r.result.split(',')[1]); r.readAsDataURL(b); }))")
+        kind, _, data = (png or "").partition("|")
+        raw = base64.b64decode(data) if data else b""
+        good = kind == "image/png" and raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) > 20000
+        print(f"{'OK ' if good else 'ROT'} jahresrueckblick als bild ({len(raw)} Bytes)")
+        if not good:
+            cdp.problems.append(f"Jahresrückblick als Bild: {kind or 'kein Ergebnis'}, {len(raw)} Bytes")
+        elif out:
+            (out / "jahresrueckblick-bild.png").write_bytes(raw)
         cdp.pump(0.5)
     finally:
         for proc in (chrome, app):
@@ -275,7 +315,7 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES)} Ansichten, {len(failed)} Fehler")
+    print(f"\n{len(PAGES) + len(LATER_PAGES)} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 
