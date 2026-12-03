@@ -52,7 +52,7 @@ PAGES = [
     ("wochenrueckblick", "#/uebersicht", "#weekly"),
     ("jahreshinweis", "#/uebersicht", "#yearly-teaser"),
     ("spieleliste", "#/spiele", ".tile"),
-    ("spielseite", "#/spiele/{game}", ".back"),
+    ("spielseite", "#/spiele/{game}", "#status-card"),
     ("sitzungen", "#/verlauf", ".sess-row"),
     ("einstellungen", "#/einstellungen", "#set-yearly"),
 ]
@@ -280,6 +280,21 @@ def main():
             print(f"{'OK ' if gone else 'ROT'} wochenrueckblick schließen")
             if not gone:
                 cdp.problems.append("Wochenrückblick lässt sich nicht schließen")
+        # Statusfilter in der Spieleliste: „Durchgespielt“ zeigt genau die Spiele mit diesem Status
+        visit("statusfilter", "#/spiele", "#status-filter")
+        cdp.eval("(() => { const s = document.querySelector('#status-filter'); s.value = 'finished';"
+                 " s.dispatchEvent(new Event('change')); })()")
+        cdp.pump(0.5)
+        shown = cdp.eval("document.querySelectorAll('.tile').length")
+        badges = cdp.eval("document.querySelectorAll('.tile .status-badge.st-finished').length")
+        expected = sum(1 for g in api(port, "games") if g.get("status") == "finished")
+        good = expected > 0 and shown == badges == expected
+        print(f"{'OK ' if good else 'ROT'} statusfilter durchgespielt ({shown} von {expected})")
+        if not good:
+            cdp.problems.append(f"Statusfilter: {shown} Kacheln, {badges} Plaketten, erwartet {expected}")
+        elif out:
+            cdp.screenshot(out / "statusfilter.png")
+        cdp.eval("localStorage.removeItem('novatally.gamesStatus')")
         # Jahreshinweis schließen: merkt sich das Jahr (POST yearly/seen)
         cdp.call("Page.navigate", url=base + "#/uebersicht")
         if cdp.wait_for("#yearly-close"):
@@ -315,7 +330,7 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES) + len(LATER_PAGES)} Ansichten, {len(failed)} Fehler")
+    print(f"\n{len(PAGES) + len(LATER_PAGES) + 1} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 

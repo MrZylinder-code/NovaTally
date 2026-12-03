@@ -50,6 +50,17 @@ public sealed class Database : IDisposable
         );
         """;
 
+    /// <summary>Tabellen ab 2.1 – nur ergänzt, nichts an den alten geändert: NovaTally 2.0 (und 1.x) öffnet eine so
+    /// erweiterte Datei weiter und übersieht die neuen Tabellen einfach.</summary>
+    public const string SchemaV21 = """
+        CREATE TABLE IF NOT EXISTS game_status (
+            game_id  INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            status   TEXT NOT NULL,           -- playing, finished, paused, dropped, backlog (siehe GameStatuses)
+            finished TEXT,                    -- durchgespielt am (JJJJ-MM-TT), nur bei 'finished'
+            changed  INTEGER NOT NULL         -- wann gesetzt
+        );
+        """;
+
     /// <summary>Spiele, bei denen von Haus aus nur ein bestimmtes Programm zählt (Name in Kleinbuchstaben → EXE).
     /// League of Legends: Der Client (LeagueClient*.exe) liegt im Spielordner – gezählt wird nur das Match.</summary>
     public static readonly IReadOnlyDictionary<string, string> DefaultOnlyExe = new Dictionary<string, string>
@@ -82,6 +93,7 @@ public sealed class Database : IDisposable
             Execute("PRAGMA synchronous=NORMAL");
             Execute("PRAGMA foreign_keys=ON");
             Execute(Schema);
+            Execute(SchemaV21);
             Migrate();
         }
     }
@@ -512,6 +524,11 @@ public sealed class Database : IDisposable
                         "ON CONFLICT(game_id, exe) DO UPDATE SET last_seen=MAX(COALESCE(last_seen, 0), " +
                         "COALESCE(excluded.last_seen, 0))", targetId, sourceId);
                 Execute("DELETE FROM game_exes WHERE game_id=?", sourceId);
+                // Status: Der des Ziels bleibt; hat das Ziel keinen, übernimmt es den der Quelle
+                Execute("INSERT INTO game_status(game_id, status, finished, changed) " +
+                        "SELECT ?, status, finished, changed FROM game_status WHERE game_id=? " +
+                        "ON CONFLICT(game_id) DO NOTHING", targetId, sourceId);
+                Execute("DELETE FROM game_status WHERE game_id=?", sourceId);
                 UnionOverlapsCore(targetId);
                 // Was schon auf source zeigte, zeigt jetzt direkt auf target (keine Ketten)
                 Execute("UPDATE games SET merged_into=? WHERE merged_into=?", targetId, sourceId);
@@ -559,6 +576,33 @@ public sealed class Database : IDisposable
             else if (cur is null || r.End >= cur.End)
                 cur = r;
         }
+    }
+
+    // ----------------------------------------------------------------- status
+    public GameStatusInfo? GetStatus(long gameId) =>
+        One("SELECT status, finished FROM game_status WHERE game_id=?",
+            r => new GameStatusInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1)), gameId);
+
+    /// <summary>{game_id: Status} aller Spiele mit Status.</summary>
+    public Dictionary<long, GameStatusInfo> AllStatuses() =>
+        All("SELECT game_id, status, finished FROM game_status",
+            r => (r.GetInt64(0), new GameStatusInfo(r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2))))
+            .ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Status setzen (null: keiner). Das Datum gilt nur für „durchgespielt“.</summary>
+    /// <exception cref="ArgumentException">Unbekannter Status.</exception>
+    public void SetStatus(long gameId, string? status, string? finished, double now)
+    {
+        if (status is null)
+        {
+            Execute("DELETE FROM game_status WHERE game_id=?", gameId);
+            return;
+        }
+        if (!GameStatuses.IsValid(status))
+            throw new ArgumentException("Unbekannter Status: " + status, nameof(status));
+        Execute("INSERT INTO game_status(game_id, status, finished, changed) VALUES(?,?,?,?) " +
+                "ON CONFLICT(game_id) DO UPDATE SET status=excluded.status, finished=excluded.finished, changed=excluded.changed",
+                gameId, status, status == GameStatuses.Finished ? finished : null, (long)now);
     }
 
     // --------------------------------------------------------------- sessions

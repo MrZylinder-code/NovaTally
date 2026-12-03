@@ -256,6 +256,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             return Json(new JsonObject { ["app"] = Config.AppName, ["version"] = AppInfo.Version });
         if (path == "/api/status")
         {
+            GameStatuses.ApplyAuto(Db, now);  // Backlog/Pausiert → „Spiele ich gerade“, sobald es läuft (abschaltbar)
             var (running, last) = Stats.StatusRunning(Db, now);
             var info = ctx.UpdateInfo;
             return Json(new JsonObject
@@ -419,6 +420,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             ["tray_show_game"] = SettingTrue("tray_show_game", true),
             ["weekly_review"] = SettingTrue("weekly_review", true),
             ["yearly_review"] = SettingTrue("yearly_review", true),
+            ["status_auto"] = SettingTrue(GameStatuses.AutoSetting, true),
             ["break_reminder_hours"] = Core.Desktop.TrayText.BreakHours(Db.GetSettingJson("break_reminder_hours", 0)),
             ["backup"] = BackupInfoJson(),
             ["update_mode"] = ctx.Updates.Mode(),
@@ -560,6 +562,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             var lower = (exe ?? "").ToLowerInvariant();
             return Json(Ok(("only_exe", lower.Length > 0 ? lower : null)));
         }
+        m = StatusRoute().Match(path);
+        if (m.Success)
+            return Json(PostStatus(Id(m.Groups[1].Value), body));
         m = CoverRemoveRoute().Match(path);
         if (m.Success)
         {
@@ -746,6 +751,35 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         throw new ApiError(404, "Unbekannter Endpunkt");
     }
 
+    /// <summary>Status setzen: <c>{"status": "finished", "finished": "2026-11-30"}</c>; null/"" löscht ihn.
+    /// Ohne Datum gilt „durchgespielt“ ab heute. Zusammengeführte Spiele setzen den Status ihres Ziels.</summary>
+    private JsonObject PostStatus(long gid, PyDict body)
+    {
+        var game = Db.Resolve(gid) ?? throw new ApiError(404, "Spiel nicht gefunden");
+        var raw = body.Get("status");
+        string? status;
+        if (raw is null || raw is "")
+            status = null;
+        else if (raw is string str && GameStatuses.IsValid(str))
+            status = str;
+        else
+            throw new ApiError(400, "Unbekannter Status");
+        var today = ctx.Tz.DateOf(ctx.Now());
+        string? finished = null;
+        if (status == GameStatuses.Finished)
+        {
+            var date = body.Get("finished");
+            if (date is null || date is "")
+                finished = LocalTime.Iso(today);
+            else if (date is string ds && GameStatuses.ValidFinishedDate(ds, today))
+                finished = ds;
+            else
+                throw new ApiError(400, "Bitte ein gültiges Datum (nicht in der Zukunft) angeben");
+        }
+        Db.SetStatus(game.Id, status, finished, ctx.Now());
+        return Ok(("id", game.Id), ("status", status), ("finished", finished));
+    }
+
     private Reply UpdateInstall()
     {
         if (ctx.Demo)
@@ -809,6 +843,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             Db.SetSetting("update_auto", JsonValue.Create(Py.Truthy(body["update_auto"])));
         if (body.ContainsKey("weekly_review"))
             Db.SetSetting("weekly_review", JsonValue.Create(Py.Truthy(body["weekly_review"])));
+        if (body.ContainsKey(GameStatuses.AutoSetting))
+            Db.SetSetting(GameStatuses.AutoSetting, JsonValue.Create(Py.Truthy(body[GameStatuses.AutoSetting])));
         if (body.ContainsKey("yearly_review"))
             Db.SetSetting("yearly_review", JsonValue.Create(Py.Truthy(body["yearly_review"])));
         if (body.ContainsKey("tray_show_game"))
@@ -854,6 +890,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^/api/game/([0-9]+)/only_exe\z")]
     private static partial Regex OnlyExeRoute();
+
+    [GeneratedRegex(@"^/api/game/([0-9]+)/status\z")]
+    private static partial Regex StatusRoute();
 
     [GeneratedRegex(@"^/api/game/([0-9]+)/cover/remove\z")]
     private static partial Regex CoverRemoveRoute();

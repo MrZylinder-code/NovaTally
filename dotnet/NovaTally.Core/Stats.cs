@@ -356,6 +356,7 @@ public static partial class Stats
             a.First = Math.Min(a.First, s.Start);
         }
         var prior = db.PriorByGame();  // „vorher gespielt“ (z. B. Steam) – nur Anzeige, zählt nicht in seconds
+        var statuses = db.AllStatuses();
         var output = new JsonArray();
         foreach (var g in db.Games())
         {
@@ -375,6 +376,7 @@ public static partial class Stats
                 info["first"] = null;
             }
             info["prior"] = prior.GetValueOrDefault(g.Id);
+            info["status"] = statuses.TryGetValue(g.Id, out var st) ? st.Status : null;
             output.Add(info);
         }
         return output;
@@ -422,6 +424,9 @@ public static partial class Stats
         info["seconds"] = Round(total);
         var prior = db.PriorDetail(g.Id);  // vorher gespielt (Steam), getrennt von seconds
         info["prior"] = prior is null ? null : new JsonObject { ["seconds"] = prior.Seconds, ["imported"] = prior.Imported };
+        var status = db.GetStatus(g.Id);
+        info["status"] = status?.Status;
+        info["finished"] = status?.Finished;
         info["session_count"] = sessions.Count;
         info["average"] = sessions.Count > 0 ? Round(total / sessions.Count) : 0;
         info["longest"] = durations.Count > 0 ? Round(durations.Max()) : 0;

@@ -50,3 +50,6 @@ public sealed record PriorInfo(long Count, long? Last);
 
 /// <summary>Ergebnis von <see cref="Database.ImportPriorTimes"/>.</summary>
 public sealed record PriorImportResult(int Apps, int Stored, int Known);
+
+/// <summary>Status eines Spiels (<c>game_status</c>); <see cref="Finished"/> nur bei „durchgespielt“.</summary>
+public sealed record GameStatusInfo(string Status, string? Finished);

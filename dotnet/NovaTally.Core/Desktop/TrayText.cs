@@ -149,6 +149,7 @@ public sealed class TrayModel(Database db, Func<double>? clock = null)
     public (string Title, List<string> Notes) Tick(double? now = null)
     {
         double t = now ?? _clock();
+        GameStatuses.ApplyAuto(db, t);  // Backlog/Pausiert → „Spiele ich gerade“ (auch ohne geöffnete Oberfläche)
         var (paused, running) = State();
         var title = TrayText.TooltipText(running, paused, t, ShowGame);
         int hours = TrayText.BreakHours(db.GetSettingJson("break_reminder_hours", JsonValue.Create(0)));

@@ -11,6 +11,7 @@ const state = {
   status: null,
   range: load('range', '30'),
   gamesSort: load('gamesSort', 'time'),
+  gamesStatus: load('gamesStatus', 'all'),
   gamesQuery: '',
   historyLimit: 300,
   redraw: null,        // zeichnet die Diagramme der aktuellen Ansicht neu (Größe/Thema)
@@ -836,6 +837,10 @@ async function yearPosterBlob(y) {
 
 /* ================================================================ Spiele */
 const SORTS = [['time', 'Spielzeit'], ['last', 'Zuletzt gespielt'], ['name', 'Name']];
+/* Status pro Spiel (2.1) – ohne Status: keine Plakette */
+const STATUS = { playing: 'Spiele ich gerade', backlog: 'Backlog', paused: 'Pausiert', finished: 'Durchgespielt', dropped: 'Abgebrochen' };
+const STATUS_ORDER = ['playing', 'backlog', 'paused', 'finished', 'dropped'];
+function statusBadge(st) { return st && STATUS[st] ? `<span class="status-badge st-${st}">${STATUS[st]}</span>` : ''; }
 async function renderGames() {
   const key = location.hash;
   const games = await api('games');
@@ -844,13 +849,18 @@ async function renderGames() {
     <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'} mit Spielzeit</div></div>
       <div class="games-tools">
         <input class="input" id="search" type="search" placeholder="Spiel suchen …" value="${esc(state.gamesQuery)}">
+        <select class="input status-filter" id="status-filter" aria-label="Nach Status filtern">${[['all', 'Alle Status']].concat(STATUS_ORDER.map(v => [v, STATUS[v]]), [['none', 'Ohne Status']])
+          .map(([v, l]) => { const n = games.filter(g => v === 'all' || (v === 'none' ? !g.status : g.status === v)).length;
+            return `<option value="${v}" ${state.gamesStatus === v ? 'selected' : ''}>${l} (${n})</option>`; }).join('')}</select>
         <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" class="${state.gamesSort === v ? 'active' : ''}">${l}</button>`).join('')}</div>
       </div></div>
     <div class="games-grid" id="games-grid"></div></div>`;
   const grid = $('#games-grid');
   const draw = () => {
     const q = state.gamesQuery.trim().toLowerCase();
-    const list = games.filter(g => !q || g.name.toLowerCase().includes(q));
+    const sf = state.gamesStatus;
+    const list = games.filter(g => (!q || g.name.toLowerCase().includes(q)) &&
+      (sf === 'all' || (sf === 'none' ? !g.status : g.status === sf)));
     const cmp = {
       time: (a, b) => b.seconds - a.seconds,
       last: (a, b) => (b.last || 0) - (a.last || 0),
@@ -858,17 +868,18 @@ async function renderGames() {
     }[state.gamesSort];
     list.sort(cmp);
     grid.innerHTML = list.length ? list.map(g => `<a class="card tile" href="#/spiele/${g.id}">
-        ${coverHtml(g)}
+        ${coverHtml(g)}${statusBadge(g.status)}
         <div class="body"><div class="name" title="${esc(g.name)}">${esc(g.name)}</div>
           <div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
           <div class="last"><span class="swatch" style="background:${seriesColor(g.slot)}"></span>${esc(relDay(g.last))}</div></div>
           ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}
         </div></a>`).join('')
-      : `<div class="card empty" style="grid-column:1/-1">${games.length ? 'Kein Spiel passt zur Suche.' : 'Noch keine Spiele erfasst. Starte ein Spiel – NovaTally erkennt es automatisch.'}</div>`;
+      : `<div class="card empty" style="grid-column:1/-1">${games.length ? 'Kein Spiel passt zu Suche und Filter.' : 'Noch keine Spiele erfasst. Starte ein Spiel – NovaTally erkennt es automatisch.'}</div>`;
     wireCovers(grid);
   };
   draw();
   $('#search').addEventListener('input', e => { state.gamesQuery = e.target.value; draw(); });
+  $('#status-filter').addEventListener('change', e => { state.gamesStatus = e.target.value; save('gamesStatus', e.target.value); draw(); });
   $$('#sort button').forEach(b => b.addEventListener('click', () => {
     state.gamesSort = b.dataset.v; save('gamesSort', b.dataset.v);
     $$('#sort button').forEach(x => x.classList.toggle('active', x === b));
@@ -890,7 +901,7 @@ async function renderGame(id) {
     <div><a class="back" href="#/spiele">← Alle Spiele</a></div>
     <div class="card detail-hero">${bgHtml(g)}<div class="detail-inner">${coverHtml(g)}
       <div class="detail-info">
-        <div><span class="badge">${esc(SOURCE_LABELS[g.source] || g.source || 'Unbekannt')}</span>${g.ignored ? ' <span class="badge">ausgeschlossen</span>' : ''}</div>
+        <div><span class="badge">${esc(SOURCE_LABELS[g.source] || g.source || 'Unbekannt')}</span>${g.ignored ? ' <span class="badge">ausgeschlossen</span>' : ''} ${statusBadge(g.status)}</div>
         <h1>${esc(g.name)}</h1>
         <div class="muted">${esc(fmtDur(g.seconds))} gespielt · zuletzt ${esc(relDay(g.last))}</div>
         <div class="detail-actions">
@@ -910,6 +921,7 @@ async function renderGame(id) {
       <div class="card fact"><div class="label">Erstes Mal</div><div class="value">${g.first ? esc(fmtDateShort(g.first)) : '–'}</div></div>
       <div class="card fact"><div class="label">Zuletzt</div><div class="value">${g.last ? esc(fmtDateShort(g.last)) : '–'}</div></div>
     </div>
+    ${statusCardHtml(g)}
     ${priorCardHtml(g)}
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
@@ -959,6 +971,35 @@ async function renderGame(id) {
   wireDeletes(main);
   wireEdits(main);
   wireCountCard(g);
+  wireStatusCard(g);
+}
+
+/* Status: Spiele ich gerade, Backlog, Pausiert, Durchgespielt (mit Datum), Abgebrochen – oder keiner */
+function statusCardHtml(g) {
+  const today = dayKey(new Date(nowSec() * 1000));
+  return `<div class="card" id="status-card"><div class="card-head"><h2>Status</h2>
+      <div class="meta">${g.status === 'finished' && g.finished ? 'durchgespielt am ' + esc(fmtDateShort(parseDay(g.finished) / 1000)) : 'eigene Einordnung, ändert keine Statistik'}</div></div>
+    <div class="status-row">
+      <div class="seg status-seg" id="status-seg">${[['', 'Kein'], ...STATUS_ORDER.map(v => [v, STATUS[v]])].map(([v, l]) =>
+        `<button data-v="${v}" class="${(g.status || '') === v ? 'active' : ''}">${l}</button>`).join('')}</div>
+      ${g.status === 'finished' ? `<label class="status-date">Durchgespielt am <input class="input" type="date" id="status-date" value="${esc(g.finished || today)}" min="2000-01-01" max="${today}"></label>` : ''}
+    </div></div>`;
+}
+function wireStatusCard(g) {
+  const card = $('#status-card');
+  if (!card) return;
+  $$('#status-seg button', card).forEach(b => b.addEventListener('click', async () => {
+    const v = b.dataset.v || null;
+    if (v === (g.status || null)) return;
+    const r = await act(() => api(`game/${g.id}/status`, { status: v }), v ? `Status: ${STATUS[v]}` : 'Status entfernt');
+    if (r) route();
+  }));
+  const date = $('#status-date', card);
+  if (date) date.addEventListener('change', async () => {
+    if (!date.value) return;
+    const r = await act(() => api(`game/${g.id}/status`, { status: 'finished', finished: date.value }), 'Datum gespeichert');
+    if (r) route();
+  });
 }
 
 /* „Vorher gespielt“: Steam-Spielzeit aus der Zeit vor NovaTally – getrennt, zählt nicht in die Statistik */
@@ -1130,6 +1171,8 @@ async function renderSettings() {
             <label class="switch"><input type="checkbox" id="set-weekly" ${st.weekly_review ? 'checked' : ''}><span></span></label></div>
           <div class="set-row"><div><div class="t">Jahresrückblick</div><div class="d">Weist im Dezember (und im Januar fürs Vorjahr) einmal auf „Dein Spielejahr“ hin. Über die Übersicht jederzeit aufrufbar.</div></div>
             <label class="switch"><input type="checkbox" id="set-yearly" ${st.yearly_review ? 'checked' : ''}><span></span></label></div>
+          <div class="set-row"><div><div class="t">Status automatisch anpassen</div><div class="d">Startest du ein Spiel mit Status „Backlog“ oder „Pausiert“, wird es zu „Spiele ich gerade“.</div></div>
+            <label class="switch"><input type="checkbox" id="set-status-auto" ${st.status_auto ? 'checked' : ''}><span></span></label></div>
           <div class="set-row"><div><div class="t">Design</div><div class="d">Dunkel, hell oder wie Windows.</div></div>
             <div class="seg" id="set-theme">${[['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
         </div>
@@ -1185,6 +1228,7 @@ async function renderSettings() {
   $('#update-check').addEventListener('click', () => checkForUpdate());
   $('#set-paused').addEventListener('change', e => post({ paused: e.target.checked }, e.target.checked ? 'Tracking pausiert' : 'Tracking läuft wieder'));
   $('#set-weekly').addEventListener('change', e => post({ weekly_review: e.target.checked }, e.target.checked ? 'Wochenrückblick eingeschaltet' : 'Wochenrückblick ausgeschaltet'));
+  $('#set-status-auto').addEventListener('change', e => post({ status_auto: e.target.checked }, e.target.checked ? 'Status passt sich beim Spielen an' : 'Status bleibt, wie du ihn setzt'));
   $('#set-yearly').addEventListener('change', e => post({ yearly_review: e.target.checked }, e.target.checked ? 'Jahresrückblick eingeschaltet' : 'Jahresrückblick ausgeschaltet'));
   $('#set-tray-game').addEventListener('change', e => post({ tray_show_game: e.target.checked }, e.target.checked ? 'Tray-Symbol zeigt das laufende Spiel' : 'Tray-Symbol zeigt kein Spiel'));
   $$('#set-break button').forEach(b => b.addEventListener('click', async () => {

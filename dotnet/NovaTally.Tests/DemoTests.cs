@@ -23,6 +23,8 @@ public sealed class DemoTests : IDisposable
         Assert.Equal(["leagueclient.exe", "leagueclientux.exe", "league of legends.exe"],
                      Db.GameExes(lol.Id).Select(e => e.Exe));
         Assert.Equal(4, Db.PriorInfo("steam").Count);
+        Assert.Equal(8, Db.AllStatuses().Count);
+        Assert.Equal(new GameStatusInfo("finished", "2025-07-05"), Db.GetStatus(Db.GameByKey("steam:1086940")!.Id));
         // Die lange Nacht über Mitternacht (Factorio, vor 9 Tagen 22:40 bis 2:45)
         var nacht = T.Ts(2026, 3, 3, 22, 40);
         Assert.Contains(Db.GameSessions(Db.GameByKey("steam:427520")!.Id), s => s.Start == nacht && s.End == nacht + 245 * 60);

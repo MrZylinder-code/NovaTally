@@ -31,7 +31,8 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(["id", "key", "name", "source", "appid", "path", "ignored", "created", "only_exe", "icon_v",
                       "cover_v", "merged_into"], cols);
         var tables = Db.All("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", r => r.GetString(0));
-        Assert.Equal(["game_exes", "games", "prior_time", "sessions", "settings"], tables);
+        // ab 2.1 nur ergänzt: neue Tabellen, die alten unverändert
+        Assert.Equal(["game_exes", "game_status", "games", "prior_time", "sessions", "settings"], tables);
     }
 
     // --------------------------------------------------------------- settings

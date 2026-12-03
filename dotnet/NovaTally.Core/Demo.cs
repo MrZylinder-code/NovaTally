@@ -33,6 +33,15 @@ public static class Demo
         ["730"] = 52_000, ["413150"] = 9_300, ["292030"] = 14_800, ["367520"] = 2_000,
     };
 
+    /// <summary>Status pro Spiel in der Demo.</summary>
+    public static readonly IReadOnlyList<(string Key, string Status)> DemoStatus =
+    [
+        ("steam:1086940", GameStatuses.Finished), ("steam:367520", GameStatuses.Finished),
+        ("steam:292030", GameStatuses.Finished), ("steam:1091500", GameStatuses.Dropped),
+        ("steam:427520", GameStatuses.Paused), ("steam:1145350", GameStatuses.Playing),
+        ("steam:526870", GameStatuses.Playing), ("steam:413150", GameStatuses.Backlog),
+    ];
+
     /// <summary>Läuft in der Demo gerade („Jetzt im Spiel“).</summary>
     public const string RunningGame = "steam:1145350";
     public const int RunningMinutes = 47;
@@ -98,6 +107,13 @@ public static class Demo
             db.RecordExe("folder:demo-league", exe.ToLowerInvariant(), exe, t - ago * 86400);
         // Spielzeit „vorher gespielt“ wie nach „Steam-Spielzeit übernehmen“ (Minuten laut Steam)
         db.ImportPriorTimes("steam", DemoSteamMinutes.ToDictionary(kv => $"steam:{kv.Key}", kv => kv.Value * 60), t);
+        // Status pro Spiel (2.1): „durchgespielt“ am letzten Spieltag
+        foreach (var (key, status) in DemoStatus)
+        {
+            var g = Games.First(x => x.Key == key);
+            string? finished = status == GameStatuses.Finished ? LocalTime.Iso(DateOnly.FromDateTime(today.AddDays(-g.End))) : null;
+            db.SetStatus(ids[key], status, finished, t);
+        }
         return true;
     }
 
