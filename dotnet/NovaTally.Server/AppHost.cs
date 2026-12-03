@@ -215,8 +215,10 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
                 Thread.Sleep(500);
         }
 
-        // ---- Einzelinstanz: zuerst prüfen, bevor die Datenbank verändert wird
-        if (Instance.Ping(port, 1.0))
+        // ---- Einzelinstanz: zuerst prüfen, bevor die Datenbank verändert wird. Ist der Port belegt, aber die Antwort
+        //      kam nicht binnen 1 s (ausgelasteter PC), noch einmal geduldiger fragen – sonst würde die Datenbank der
+        //      laufenden Instanz geöffnet, bevor der Serverstart scheitert (1.x wartete hier nur 1 s).
+        if (Instance.Ping(port, 1.0) || (Instance.PortInUse(port) && Instance.Ping(port, 3.0)))
             return AlreadyRunning();
 
         // ---- Daten der früheren Version „Spielzeit“ übernehmen (nur bei freiem Port: keine alte Version schreibt mehr)
