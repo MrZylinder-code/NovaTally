@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Kleines Werkzeug für tools/parity.py: gibt die Auswertungen einer Datenbank als JSON aus. -->
+  <!-- Kleines Werkzeug für tools/parity.py (Auswertungen als JSON) und Einstieg `serve` (Server ohne Windows-Teil). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>NovaTally.Cli</RootNamespace>
@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NovaTally.Core\NovaTally.Core.csproj" />
+    <ProjectReference Include="..\NovaTally.Server\NovaTally.Server.csproj" />
   </ItemGroup>
 
 </Project>

@@ -9,6 +9,8 @@ Szenen (je feste Uhrzeit):
   cs-edit       dieselbe DB, danach von C# bearbeitet (zusammenführen, nachtragen, ausblenden …) – Python liest sie
   cs-demo       Demo-DB von C# – Python liest sie
   schema-vX     Test-DB im Schema einer alten Version, von C# ergänzt – Python liest sie
+  http-get      Python-Server (tools/parity_server.py) und C#-Server (NovaTally.Cli serve) auf Kopien derselben
+                Demo-DB mit fester Uhrzeit: jede GET-Route (Statuscode, Header, JSON bzw. Bytes)
 
 Zeitzone fest Europe/Berlin (Sommerzeitwechsel in den Daten). Aufruf (baut das CLI, falls nötig):
 
@@ -16,13 +18,18 @@ Zeitzone fest Europe/Berlin (Sommerzeitwechsel in den Daten). Aufruf (baut das C
 """
 
 import argparse
+import hashlib
+import http.client
+import http.server
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -144,6 +151,226 @@ def check(dotnet, name, path, now, report):
     return diffs
 
 
+# ------------------------------------------------------------------ HTTP: beide Server
+PY_SERVER = ROOT / "tools" / "parity_server.py"
+# Header, die beide Server gleich setzen müssen
+HEADERS = ("Content-Type", "Cache-Control", "X-Content-Type-Options", "Referrer-Policy", "Content-Security-Policy",
+           "Content-Disposition", "Cross-Origin-Resource-Policy", "Access-Control-Allow-Origin")
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Release(http.server.BaseHTTPRequestHandler):
+    """Ersatz für die GitHub-API (kein Netz im Vergleich)."""
+    body = b"{}"
+
+    def do_GET(self):  # noqa: N802
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(self.body)))
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    def log_message(self, *args):
+        pass
+
+
+def fake_release():
+    prefix = "https://github.com/MrZylinder-code/NovaTally/releases/download/v9.9.9/"
+    Release.body = json.dumps({
+        "tag_name": "v9.9.9", "html_url": "https://github.com/MrZylinder-code/NovaTally/releases/tag/v9.9.9",
+        "body": "- Neue Funktion\r\n- Fehler behoben\r\n\r\n### Installation\r\n1. Herunterladen",
+        "assets": [{"name": n, "browser_download_url": prefix + n} for n in
+                   ("NovaTally.exe", "NovaTally.exe.sha256", "NovaTally-Setup.exe", "NovaTally-Setup.exe.sha256")],
+    }).encode()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Release)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}/latest"
+
+
+class Server:
+    """Ein laufender NovaTally-Server (Python oder C#) mit eigenem Datenordner."""
+
+    def __init__(self, name, cmd, data, port):
+        self.name, self.data, self.port = name, Path(data), port
+        env = dict(os.environ, NOVATALLY_DATA=str(data), TZ="Europe/Berlin", DOTNET_CLI_TELEMETRY_OPTOUT="1")
+        self.log = open(Path(data).parent / f"{name}.log", "w")
+        self.proc = subprocess.Popen(cmd, env=env, stdout=self.log, stderr=subprocess.STDOUT)
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"{name}-Server beendet sich sofort, siehe {self.log.name}")
+            try:
+                if self.request("GET", "/api/ping")[0] == 200:
+                    return
+            except OSError:
+                pass
+            time.sleep(0.1)
+        raise RuntimeError(f"{name}-Server antwortet nicht")
+
+    def request(self, method, path, body=None, headers=None, api=True):
+        h = {"Host": f"127.0.0.1:{self.port}"}
+        if api:
+            h["X-NovaTally"] = "1"
+        if body is not None and not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        h.update({k: v.replace("{port}", str(self.port)) for k, v in (headers or {}).items()})
+        con = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            con.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            for k, v in h.items():
+                con.putheader(k, v)
+            if body is not None:
+                con.putheader("Content-Length", str(len(body)))
+            con.endheaders(body)
+            r = con.getresponse()
+            headers = {k: r.getheader(k) for k in HEADERS + ("Content-Length",)}
+            return r.status, headers, r.read()
+        finally:
+            con.close()
+
+    def stop(self):
+        try:
+            self.request("POST", "/api/quit", {})
+        except OSError:
+            pass
+        try:
+            self.proc.wait(20)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        self.log.close()
+
+
+def start_servers(dotnet, tmp, now, db_file, demo, release_url, steam=None, prepare=None):
+    """Kopien derselben Datenbank, je ein Python- und ein C#-Server mit fester Uhrzeit."""
+    servers = []
+    for name in ("py", "cs"):
+        data = tmp / f"{name}-data"
+        folder = data / "demo" if demo else data
+        folder.mkdir(parents=True)
+        shutil.copy(db_file, folder / "novatally.db")
+        if prepare:
+            prepare(folder)
+        port = free_port()
+        extra = (["--demo"] if demo else []) + ["--now", str(now), "--release-api", release_url] + \
+                (["--steam", str(steam)] if steam else [])
+        if name == "py":
+            cmd = [sys.executable, str(PY_SERVER), "--data", str(data), "--port", str(port)] + extra
+        else:
+            cmd = [dotnet, str(CLI_DLL), "serve", "--headless", "--port", str(port)] + extra
+        servers.append(Server(name, cmd, data, port))
+    return servers
+
+
+def normalize(value, server):
+    """Pfade des eigenen Datenordners vereinheitlichen (jeder Server hat seine Kopie)."""
+    if isinstance(value, str):
+        return value.replace(str(server.data), "<DATA>")
+    if isinstance(value, list):
+        return [normalize(v, server) for v in value]
+    if isinstance(value, dict):
+        return {k: normalize(v, server) for k, v in value.items()}
+    return value
+
+
+def compare_response(label, py, cs, py_srv, cs_srv, diffs):
+    (ps, ph, pb), (cs_status, ch, cb) = py, cs
+    if ps != cs_status:
+        diffs.append(f"{label}: Status Python {ps} ≠ C# {cs_status}")
+    for k in HEADERS:
+        if ph.get(k) != ch.get(k):
+            diffs.append(f"{label}: Header {k} Python {ph.get(k)!r} ≠ C# {ch.get(k)!r}")
+    if "json" in (ph.get("Content-Type") or "") and (pb or cb):
+        try:
+            a, b = normalize(json.loads(pb), py_srv), normalize(json.loads(cb), cs_srv)
+        except ValueError as e:
+            diffs.append(f"{label}: kein JSON ({e})")
+            return 1
+        compare(a, b, label, diffs)
+        return count_values(a)
+    if ph.get("Content-Length") != ch.get("Content-Length") and "json" not in (ph.get("Content-Type") or ""):
+        diffs.append(f"{label}: Content-Length Python {ph.get('Content-Length')} ≠ C# {ch.get('Content-Length')}")
+    if pb != cb:
+        diffs.append(f"{label}: Inhalt Python {len(pb)} Bytes ({hashlib.sha256(pb).hexdigest()[:12]}) ≠ "
+                     f"C# {len(cb)} Bytes ({hashlib.sha256(cb).hexdigest()[:12]})")
+    return 1
+
+
+def png_1x1():
+    from novatally import art
+    return art.png_encode(2, 2, bytes([10, 20, 30, 255]) * 4)
+
+
+def http_get_scene(dotnet, tmp, now, report):
+    """Jede GET-Route beider Server auf Kopien derselben Demo-DB (feste Uhrzeit, gleiche Bilder)."""
+    src = tmp / "http-get-src.db"
+    db = Database(src)
+    demo.fill(db, now=now, seed=42)
+    demo.start_running(db, now=now)
+    games = [g["id"] for g in db._all("SELECT id FROM games ORDER BY id")]
+    db.set_art_version(games[0], "icon_v", 1700000000)
+    db.set_art_version(games[1], "cover_v", 1700000000123)
+    db.set_art_version(games[2], "cover_v", 1700000000124)  # kaputtes Bild → 404
+    db.close()
+
+    def art_files(folder):
+        art_dir = folder / "art"
+        art_dir.mkdir()
+        (art_dir / f"icon_{games[0]}.png").write_bytes(png_1x1())
+        (art_dir / f"cover_{games[1]}").write_bytes(b"\xff\xd8\xff\xe0" + b"JPEG" * 50)
+        (art_dir / f"cover_{games[2]}").write_bytes(b"kein Bild")
+
+    rel, rel_url = fake_release()
+    (tmp / "http-get").mkdir()
+    py = cs = None
+    diffs, n = [], 0
+    try:
+        py, cs = start_servers(dotnet, tmp / "http-get", now, src, True, rel_url, prepare=art_files)
+        paths = ["/", "/index.html", "/app.css", "/app.js", "/icon.ico", "/favicon.ico", "/nicht-da", "/app.js?v=1",
+                 "/APP.JS", "/../novatally/db.py", "/%2e%2e/novatally/db.py", "/app.css;x",
+                 "/api/ping", "/api/status", "/api/overview",
+                 *[f"/api/overview?range={r}" for r in ("7", "30", "90", "365", "all", "quatsch", "", "%207%20", "+7", "%2B30",
+                                                       "9_0", "-7", "7&range=30")],
+                 "/api/overview?range", "/api/games", "/api/weekly",
+                 *[f"/api/game/{g}" for g in games], "/api/game/0", "/api/game/999999", "/api/game/007",
+                 "/api/game/99999999999999999999999", "/api/game/abc", "/api/game/1/", "/api/game/%31",
+                 "/api/sessions", *[f"/api/sessions?limit={x}" for x in ("5", "0", "-3", "abc", "99999999", "1_0", "%205")],
+                 "/api/processes", "/api/settings", "/api/export.csv", "/api/unbekannt", "/API/PING", "/api/",
+                 *[f"/art/{g}/{k}" for g in games[:3] for k in ("icon", "cover")], "/art/999/icon", "/art/x/icon",
+                 f"/art/{games[0]}/other", f"/art/{games[0]}/icon?v=1", "/art/",
+                 "/api/update/check", "/api/status", "/api/settings"]
+        cases = [("GET", p, {}, True) for p in paths]
+        cases += [
+            ("GET", "/api/ping", {}, False),                                     # ohne X-NovaTally
+            ("GET", "/api/ping", {"X-NovaTally": "2"}, True),
+            ("GET", "/api/ping", {"Host": "boese.example:{port}"}, True),        # DNS-Rebinding
+            ("GET", "/", {"Host": "novatally.example:{port}"}, False),
+            ("GET", "/api/ping", {"Host": "LOCALHOST:{port}"}, True),
+            ("GET", "/", {"Host": " localhost:{port} "}, False),
+            ("GET", "/api/ping", {"Host": "127.0.0.1"}, True),
+            ("GET", "/art/1/icon", {}, False),                                   # Bilder ohne Pflicht-Header
+            ("HEAD", "/", {}, False),
+            ("HEAD", "/api/status", {}, True),
+        ]
+        for method, path, headers, api in cases:
+            label = f"{method} {path}" + (f" {headers}" if headers else "") + ("" if api else " (ohne Header)")
+            a = py.request(method, path, headers=headers, api=api)
+            b = cs.request(method, path, headers=headers, api=api)
+            n += compare_response(label, a, b, py, cs, diffs)
+    finally:
+        for srv in (py, cs):
+            if srv:
+                srv.stop()
+        rel.shutdown()
+    report.append(("http-get", now, n, diffs))
+    return len(cases)
+
+
 def integrity(path):
     con = sqlite3.connect(path)
     try:
@@ -194,6 +421,11 @@ def main():
             cols = [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(games)")]
             assert "merged_into" in cols, cols
             check(dotnet, fixture.stem, path, NOWS[0], report)
+        # 5. Beide Server über HTTP
+        for now in NOWS:
+            folder = tmp / datetime.fromtimestamp(now).strftime("http-%Y%m%d")
+            folder.mkdir()
+            http_get_scene(dotnet, folder, now, report)
     finally:
         if opts.keep:
             print("Datenbanken:", tmp)
