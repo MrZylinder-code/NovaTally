@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.1.1
+
+- **Weniger Arbeitsspeicher im Hintergrund**: Ist das NovaTally-Fenster 5 Minuten geschlossen, gibt NovaTally die
+  Fensterkomponente (WebView2) frei. Ihre Edge-Prozesse belegten bisher weiter Speicher, bis NovaTally beendet wurde.
+  Das Tracking läuft unverändert weiter. Beim nächsten Öffnen lädt das Fenster einen Moment neu und zeigt wieder die
+  zuletzt offene Seite.
+
 ## 2.1.0
 
 Drei Komfort-Funktionen – alle optional; ohne eigene Einstellungen verhält sich NovaTally wie 2.0.0.
