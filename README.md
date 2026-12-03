@@ -20,46 +20,40 @@ Unter [Releases](https://github.com/MrZylinder-code/NovaTally/releases/latest) g
 - **`NovaTally-Setup.exe` (empfohlen)** – ein Installations-Assistent, der
   - prüft, ob dein PC alles mitbringt (Windows 10/11, 64 Bit, WebView2 für das NovaTally-Fenster),
   - dich den Installationsordner wählen lässt (Standard: `%LOCALAPPDATA%\Programs\NovaTally`, **ohne Adminrechte**),
-  - NovaTally dort als Programmordner ablegt (`NovaTally.exe` plus Unterordner `_internal`),
+  - NovaTally dort als Programmordner ablegt (`NovaTally.exe`, `NovaTally.dll` und die .NET-Laufzeit),
   - Startmenü-Eintrag, auf Wunsch Desktop-Verknüpfung und Autostart anlegt,
   - fehlendes WebView2 direkt bei Microsoft nachinstalliert,
   - NovaTally unter *Einstellungen → Apps* sauber deinstallierbar macht (deine Spieldaten bleiben auf Wunsch erhalten).
 - **`NovaTally-WebSetup.exe`** – derselbe Assistent, aber nur wenige MB groß: lädt beim Installieren den neuesten
   `NovaTally-Setup.exe` von GitHub (Internet nötig), prüft dessen Prüfsumme und führt ihn aus. Praktisch, wenn du
   die Datei weitergibst.
-- **`NovaTally.exe` (portabel)** – eine einzelne Datei, ohne Installation: an einen festen Ort legen
-  (z. B. `C:\Tools`) und starten.
+- **`NovaTally-portable.zip`** – ohne Installation: an einen festen Ort entpacken (z. B. `C:\Tools\NovaTally`) und
+  `NovaTally.exe` darin starten. Die EXE braucht die Dateien daneben; verschiebe also immer den ganzen Ordner.
 
-Python wird in keinem Fall gebraucht. Eine ältere Installation aktualisierst du, indem du den neuen Installer einfach
-darüber installierst – Ordner, Autostart und Daten bleiben.
+**Systemanforderungen:** Windows 10 oder 11, 64 Bit (x64). Sonst nichts: .NET ist enthalten (es muss nicht installiert
+sein), WebView2 für das eigene Fenster ist in Windows 10/11 meist schon da. Platzbedarf etwa 150 MB.
+
+**Von NovaTally 1.x umsteigen:** einfach den neuen `NovaTally-Setup.exe` über die vorhandene Installation
+installieren, vorher nichts deinstallieren. Ordner, Autostart und Daten bleiben. Seit 2.0 ist NovaTally in C#
+geschrieben statt in Python; Oberfläche, Funktionen und Daten sind dieselben.
 
 > Windows SmartScreen warnt bei noch nicht signierten Programmen („Der Computer wurde durch Windows geschützt“).
 > Dann auf „Weitere Informationen“ → „Trotzdem ausführen“ klicken. Die SHA-256-Prüfsummen stehen im Release.
 
 ## Selbst bauen
 
-1. **Python installieren** (einmalig): <https://www.python.org/downloads/> → „Download Python 3.x“.
-   Im Installer unten **„Add python.exe to PATH“ anhaken**, dann „Install Now“.
-2. Diesen Ordner (`NovaTally`) irgendwohin auf den PC kopieren, z. B. nach `C:\Tools\NovaTally`.
-3. **`build.bat` doppelklicken.** Das Skript richtet alles ein und baut zwei Varianten (dauert 1–3 Minuten):
-   - `dist\NovaTally.exe` – die portable Einzeldatei,
-   - `dist\NovaTally\` – den Programmordner (`NovaTally.exe` plus `_internal`), den der Installer verwendet. Die EXE
-     darin funktioniert nur zusammen mit ihrem `_internal`-Ordner; verschieben also immer den ganzen Ordner.
-
-   Ist [Inno Setup](https://jrsoftware.org/isdl.php) installiert, baut `build.bat` zusätzlich `dist\NovaTally-Setup.exe`.
-4. `dist\NovaTally.exe` starten. Wenn du willst, legst du die EXE vorher an einen festen Ort
-   (z. B. `C:\Tools\NovaTally.exe`) und startest sie von dort, denn der Autostart merkt sich diesen Pfad.
-
-`build.bat` nutzt das fertige PyInstaller mit seinem Standard-Starter, den der Microsoft Defender gelegentlich
-fälschlich meldet. Hast du die Visual Studio Build Tools (C++) installiert, kompiliert
-`powershell -ExecutionPolicy Bypass -File tools\install_pyinstaller.ps1` (in der aktivierten `.venv`) den Starter selbst, wie es die
-Release-Builds tun.
+1. **.NET 10 SDK installieren** (einmalig): <https://dotnet.microsoft.com/download/dotnet/10.0> → „SDK“, Windows x64.
+2. Diesen Ordner (`NovaTally`) irgendwohin auf den PC kopieren, z. B. nach `C:\Tools\NovaTally-Quellcode`.
+3. **`build.bat` doppelklicken.** Das Skript baut den Programmordner `dist\NovaTally\` (dauert 1–2 Minuten). Ist
+   [Inno Setup](https://jrsoftware.org/isdl.php) installiert, baut es zusätzlich `dist\NovaTally-Setup.exe`.
+   Von Hand geht dasselbe mit `powershell -ExecutionPolicy Bypass -File tools\publish_app.ps1` bzw.
+   `dotnet publish dotnet/NovaTally.App/NovaTally.App.csproj -c Release -r win-x64 --self-contained -o dist/NovaTally`.
+4. `dist\NovaTally\NovaTally.exe` starten – oder den Installer. Den Programmordner vorher an einen festen Ort
+   verschieben (immer den ganzen Ordner), denn der Autostart merkt sich diesen Pfad.
 
 Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Windows-Autostart ein
 (abschaltbar unter *Einstellungen*). Danach läuft die App im Infobereich unten rechts weiter
 (Symbol: blaues Quadrat mit Play-Zeichen; eventuell hinter dem Pfeil `^` versteckt).
-
-**Ohne Bauen** geht es auch: `start.bat` doppelklicken. NovaTally läuft dann direkt mit Python.
 
 ## Bedienung
 
@@ -149,60 +143,60 @@ Die alte Version vorher über ihr Tray-Symbol beenden.
 
 **Wie aktualisiere ich NovaTally?**
 *Einstellungen → Updates → Nach Updates suchen.* Gibt es eine neue Version, zeigt NovaTally die Änderungen und
-aktualisiert sich auf Klick selbst. Bei einer Installation (mit `NovaTally-Setup.exe` oder dem Web-Installer) lädt
-NovaTally den neuen `NovaTally-Setup.exe` aus den GitHub-Releases, prüft seine SHA-256-Prüfsumme und führt ihn ohne
-Rückfragen aus; danach startet NovaTally von selbst neu. Bei der portablen `NovaTally.exe` wird die neue Datei
-geladen, geprüft, die alte ersetzt und NovaTally neu gestartet. Deine Daten und der Autostart bleiben in beiden Fällen.
-Läuft NovaTally aus einem Git-Ordner (`start.bat`), holt derselbe Button den neuen Stand per `git pull`.
+aktualisiert sich auf Klick selbst: Es lädt den neuen `NovaTally-Setup.exe` aus den GitHub-Releases, prüft seine
+SHA-256-Prüfsumme und führt ihn ohne Rückfragen aus; danach startet NovaTally von selbst neu. Deine Daten und der
+Autostart bleiben. Die portable Variante aktualisierst du von Hand (neues ZIP entpacken und den Ordner ersetzen).
 Gesucht wird nur auf Klick; „Beim Start automatisch suchen“ ist standardmäßig aus.
+Mit NovaTally 1.7.0 zeigt die Update-Suche für 2.0 den Knopf *Zum Download*: dort `NovaTally-Setup.exe` laden und
+über die vorhandene Installation installieren.
 
 **Windows meldet einen Virus (z. B. „Trojan:Win32/Bearfoos.A!ml“) – was nun?**
-Das ist ein Fehlalarm. NovaTally ist mit PyInstaller gebaut und nicht signiert; solche Programme stuft die
-lernende Erkennung des Microsoft Defender (Endung `!ml`) manchmal fälschlich als Schadsoftware ein. Seit 1.8.0
-nutzt NovaTally einen selbst kompilierten Starter, und der Installer legt NovaTally als Programmordner ab, statt eine
-einzelne EXE, die sich bei jedem Start in einen Temp-Ordner entpackt. Beides macht solche Fehlalarme deutlich
-seltener; am wenigsten betroffen ist deshalb die installierte Version. Passiert es
-trotzdem: Prüfsumme der Datei mit der im Release vergleichen, die Datei bei Microsoft als Fehlalarm melden
-([Formular](https://www.microsoft.com/en-us/wdsi/filesubmission), „Incorrectly detected“) und gern ein Issue
-öffnen. Der Quellcode liegt hier offen, gebaut wird ausschließlich von GitHub Actions.
+Das ist ein Fehlalarm. Bis 1.8.0 war NovaTally mit PyInstaller gebaut; solche Programme stuft die lernende Erkennung
+des Microsoft Defender (Endung `!ml`) manchmal fälschlich als Schadsoftware ein. Seit 2.0 ist NovaTally ein normales
+.NET-Programm: `NovaTally.exe` und `NovaTally.dll` plus die von Microsoft signierte .NET-Laufzeit, nichts wird beim
+Start entpackt. Das macht Fehlalarme deutlich seltener; ausschließen lassen sie sich ohne eigene Code-Signatur nicht.
+Passiert es trotzdem: Prüfsumme der Datei mit der im Release vergleichen, im Explorer per Rechtsklick auf den Ordner
+`%LOCALAPPDATA%\Programs\NovaTally` *Mit Microsoft Defender überprüfen* wählen, die Datei bei Microsoft als
+Fehlalarm melden ([Formular](https://www.microsoft.com/en-us/wdsi/filesubmission), „Incorrectly detected“) und gern
+ein Issue öffnen. Der Quellcode liegt hier offen, gebaut wird ausschließlich von GitHub Actions.
+
+**SmartScreen sagt „Der Computer wurde durch Windows geschützt“.**
+SmartScreen warnt bei Programmen, die (noch) nicht digital signiert und selten heruntergeladen sind. Auf
+„Weitere Informationen“ → „Trotzdem ausführen“ klicken. Wer sichergehen will, vergleicht vorher die SHA-256-Prüfsumme
+(`Get-FileHash .\NovaTally-Setup.exe -Algorithm SHA256` in PowerShell) mit der im Release.
 
 **Kann ich mehrere NovaTally.exe auf dem PC haben?**
-Ja, aber es läuft immer nur eine gleichzeitig, und alle teilen dieselben Daten. Ein Update ersetzt nur die Datei,
-die gerade läuft. Am einfachsten: nur die installierte Version behalten und andere Kopien löschen. Startest du
+Ja, aber es läuft immer nur eine gleichzeitig, und alle teilen dieselben Daten. Ein Update per Knopf aktualisiert die
+installierte Version. Am einfachsten: nur die installierte Version behalten und andere Kopien löschen. Startest du
 trotzdem eine Kopie, weist NovaTally oben darauf hin – der Autostart bleibt bei der installierten Version.
 
 **Deinstallieren:** Mit Installer: *Windows-Einstellungen → Apps → NovaTally → Deinstallieren* – der
 Deinstaller beendet NovaTally, entfernt Autostart und Verknüpfungen und fragt, ob auch die Spieldaten weg sollen.
-Portable Version: In den Einstellungen den Autostart ausschalten, NovaTally beenden, die EXE und den Ordner
-`%APPDATA%\NovaTally` löschen.
+Portable Version: In den Einstellungen den Autostart ausschalten, NovaTally beenden, den Programmordner und den
+Ordner `%APPDATA%\NovaTally` löschen.
 
 ## Für Entwickler
 
+NovaTally 2.x ist in C# (.NET 10) geschrieben; Aufbau, Start und Tests stehen in [`dotnet/README.md`](dotnet/README.md).
+
 ```
-NovaTally.pyw          Einstieg
-novatally/app.py       Einzelinstanz, DB, Tracker, Server, Tray, Fenster  (--demo, --headless, --autostart)
-novatally/window.py    eigenes Fenster (pywebview + WebView2), Schließen = Verstecken
-novatally/updater.py   Update-Suche und -Installation (Releases bzw. git pull)
-novatally/db.py        SQLite-Schema und Zugriffe (WAL, eine Verbindung + Lock)
-novatally/backup.py    tägliche Sicherung der Datenbank (Ordner backups, die letzten 14)
-novatally/library.py   Spielebibliotheken erkennen
-novatally/tracker.py   Prozess-Abfrage (psutil) und Sitzungslogik
-novatally/stats.py     Auswertungen (Tagesaufteilung über Mitternacht, Serien, Verlauf …)
-novatally/server.py    HTTP-Server nur auf 127.0.0.1:47815, JSON-API, CSV-Export
-novatally/tray.py      Tray-Symbol (pystray + Pillow)
-novatally/autostart.py Registry-Eintrag HKCU\…\Run
-novatally/demo.py      Demo-Daten
-novatally/web/         Oberfläche (HTML/CSS/JS, eigene SVG-Diagramme)
-tools/make_icon.py     erzeugt icon.ico ohne Zusatzpakete
-tools/build_exe.py     PyInstaller-Aufruf (für build.bat und GitHub Actions)
-tools/smoke_test.ps1   startet die EXE testweise und prüft die Oberfläche
-installer/NovaTally.iss  Installer (Inno Setup): Systemprüfung, Ordnerwahl, Autostart, WebView2, Deinstallation
-tools/build_installer.ps1 / installer_test.ps1  Installer bauen bzw. still installieren/deinstallieren und prüfen
-tests/                 Tests (nur Standardbibliothek)
+dotnet/NovaTally.Core    Daten, Statistik, Bibliotheken, Tracker, Updater (plattformneutral, unter Linux getestet)
+dotnet/NovaTally.Server  lokaler Server (127.0.0.1:47815, JSON-API), Startablauf (AppHost)
+dotnet/NovaTally.App     NovaTally.exe: Tray, Fenster (WebView2), Prozesse, Autostart (WinForms)
+dotnet/NovaTally.Tests   Tests (xUnit, Linux und Windows)
+novatally/web/           Oberfläche (HTML/CSS/JS, eigene SVG-Diagramme) – in die App eingebettet
+installer/NovaTally.iss  Installer (Inno Setup): Systemprüfung, Ordnerwahl, Autostart, WebView2, Update über 1.x
+tools/publish_app.ps1    Programmordner dist\NovaTally\ bauen; check_build.ps1 prüft ihn
+tools/build_installer.ps1  Installer und Web-Installer bauen; installer_test.ps1 / websetup_test.ps1 prüfen sie
+tools/release_assets.ps1 Release-Dateien, Prüfsummen, Release-Text (CI und release.yml)
 ```
 
-Tests: `python -m unittest discover -s tests -v`
-Ohne Tray/Fenster starten (auch unter Linux): `python NovaTally.pyw --demo --headless`, dann <http://127.0.0.1:47815> öffnen.
+Bauen und testen: `dotnet build dotnet/NovaTally.sln` und `dotnet test dotnet/NovaTally.sln`.
+Ohne Tray/Fenster starten (auch unter Linux):
+`dotnet run --project dotnet/NovaTally.Cli -- serve --demo --headless`, dann <http://127.0.0.1:47815> öffnen.
+
+Der Python-Code von 1.x (`novatally/`, `NovaTally.pyw`, `tests/`) liegt vorerst noch im Repo, wird aber nicht mehr
+ausgeliefert: `tools/parity.py` vergleicht damit, ob C# für dieselbe Datenbank genau dieselben Ergebnisse liefert.
 
 Sicherheit des lokalen Servers: Er lauscht nur auf `127.0.0.1`, prüft den `Host`-Header (Schutz gegen
 DNS-Rebinding), verlangt für alle `/api/*`-Aufrufe den Header `X-NovaTally: 1` (fremde Webseiten scheitern am

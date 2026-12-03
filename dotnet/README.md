@@ -1,8 +1,8 @@
 # NovaTally 2.0 (C#)
 
 Neuschreibung von NovaTally in C# (.NET 10). Ziel: dieselben Funktionen, dieselbe Oberfläche und **dieselben
-Daten** wie 1.x (Python) – aber als normale .NET-Anwendung statt PyInstaller-EXE. Bis zum Umstieg auf 2.0.0
-liegt der C#-Teil neben dem Python-Code; Änderungen nur hier erhöhen die Version nicht.
+Daten** wie 1.x (Python) – aber als normale .NET-Anwendung statt PyInstaller-EXE. Seit 2.0.0 wird nur noch diese
+Version ausgeliefert; der Python-Code bleibt vorerst als Vergleichsmaßstab für die Parität im Repo.
 
 ## Aufbau
 
@@ -17,13 +17,15 @@ liegt der C#-Teil neben dem Python-Code; Änderungen nur hier erhöhen die Versi
 ## Windows-App (`NovaTally.exe`)
 
 ```powershell
-dotnet publish dotnet/NovaTally.App/NovaTally.App.csproj -c Release -r win-x64 --self-contained -o dist-cs/NovaTally
-dist-cs\NovaTally\NovaTally.exe              # wie 1.x: Tray, Fenster, Tracker
-dist-cs\NovaTally\NovaTally.exe --demo       # Demo-Daten im Unterordner „demo“, es wird nichts erfasst
+./tools/publish_app.ps1                        # = dotnet publish … -r win-x64 --self-contained -o dist/NovaTally
+dist\NovaTally\NovaTally.exe                  # wie 1.x: Tray, Fenster, Tracker
+dist\NovaTally\NovaTally.exe --demo           # Demo-Daten im Unterordner „demo“, es wird nichts erfasst
 ```
 
 Ausgeliefert wird ein **Programmordner** (self-contained, kein Single-File, kein Trimming; ~140 MB, kein
-vorinstalliertes .NET nötig). Optionen wie 1.x: `--demo`, `--headless` (ohne Tray und Fenster), `--port N`, `--quit`
+vorinstalliertes .NET nötig), ohne `.pdb`/`.xml`. Datei- und Produktversion der EXE kommen aus `AppInfo.Version`
+(`Directory.Build.props`), dazu Firma, Beschreibung und Symbol. `publish_app.ps1` legt `Programmdateien.txt` dazu: die
+Liste der Dateien, die der Installer beim nächsten Update vorher löscht (damit nichts Veraltetes liegen bleibt). Optionen wie 1.x: `--demo`, `--headless` (ohne Tray und Fenster), `--port N`, `--quit`
 (laufende Instanz beenden, für den Installer), `--autostart` (beim Windows-Start: kein Fenster außer beim ersten Mal),
 `--updated` (Neustart nach Update). Datenordner und Protokoll wie 1.x: `%APPDATA%\NovaTally\novatally.db` und
 `novatally.log` (bzw. `NOVATALLY_DATA`).
@@ -48,6 +50,23 @@ schließt der Tracker die laufenden Sitzungen. Ein Neustart (Update, Wechsel zur
   `autostart_test.ps1` (Run-Schlüssel an/aus über die API, wird aufgeräumt), `tracker_test.ps1` (Kopie von `ping.exe`
   als „Spiel“ in einem zusätzlichen Spieleordner → Sitzung über `/api/sessions`), `window_test.ps1` (eigenes Fenster
   „NovaTally“, zweiter Start zeigt es). Der Programmordner liegt als Artefakt `NovaTally-2-app` bei jedem Lauf.
+
+## Installer und Release
+
+- `installer/NovaTally.iss` (Inno Setup, `tools/build_installer.ps1`) installiert `dist\NovaTally\*` nach `{app}`
+  (Standard `%LOCALAPPDATA%\Programs\NovaTally`). Gleiche AppId, Registry-Werte (`HKCU\Software\NovaTally`
+  `InstallDir`/`InstallerAutostart`) und stillen Parameter wie 1.x – ein Update über 1.7.0 (Einzel-EXE) oder 1.8.0
+  (Python-Programmordner) ersetzt die Programmdateien, Daten und Autostart bleiben. Vor dem Kopieren: laufendes
+  NovaTally mit `--quit` beenden, dann Prozesse aus `{app}` hart; `_internal\`, `NovaTally.old.exe`/`.new.exe` und
+  alle Dateien aus der `Programmdateien.txt` der vorigen 2.x-Version löschen. Deinstallieren entfernt auch
+  `%APPDATA%\NovaTally\webview`.
+- `tools/installer_test.ps1`: frisch, überinstallieren, stilles Update in beide Autostart-Richtungen, Deinstallation,
+  Update über eine laufende v1.7.0 (Setup aus dem Release, Prüfsumme) und über eine laufende 1.8.0 (Python, in der CI
+  aus `dec7a26` gebaut) – danach C#-Version, dieselben Sitzungen, Autostart auf `{app}\NovaTally.exe`, keine Reste.
+- `tools/release_assets.ps1` erzeugt `NovaTally-Setup.exe`, `NovaTally-WebSetup.exe`, `NovaTally-portable.zip` mit
+  `.sha256` und den Release-Text; `release.yml` lädt genau diese hoch, der CI-Job „Windows-Setup bauen“ baut dasselbe
+  (Artefakt `NovaTally-2.0-setup`). `tools/release_check.py` prüft die Workflows und mit dem Updater von v1.7.0, dass
+  1.7.0 ohne `NovaTally.exe` im Release auf den Download ausweicht.
 
 ## Server starten
 

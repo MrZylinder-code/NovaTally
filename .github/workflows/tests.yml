@@ -239,6 +239,8 @@ jobs:
 
       - name: Release-Workflows und Übergang von 1.7.0 prüfen
         shell: pwsh
+        env:
+          PYTHONUTF8: 1
         run: |
           git fetch --depth=1 origin tag v1.7.0
           python -m pip install --disable-pip-version-check -q pyyaml
