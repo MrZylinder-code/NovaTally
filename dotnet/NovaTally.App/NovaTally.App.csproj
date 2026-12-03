@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NovaTally 2.0 für Windows: Tray, eigenes Fenster (WebView2), Tracker mit echten Prozessen, Autostart, Updates.
+       Bewusst eine dünne Hülle – die Logik liegt in NovaTally.Core/NovaTally.Server und ist dort unter Linux getestet.
+       Baut auch unter Linux (EnableWindowsTargeting), läuft aber nur unter Windows. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>NovaTally</AssemblyName>
+    <RootNamespace>NovaTally.App</RootNamespace>
+    <ApplicationIcon>..\..\novatally\web\icon.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Auslieferung: Programmordner, self-contained, kein Single-File, kein Trimming (Plan NovaTally 2.0) -->
+    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <Product>NovaTally</Product>
+    <Company>NovaTally</Company>
+    <Description>NovaTally – erfasst automatisch deine Spielzeit</Description>
+    <Copyright>MIT-Lizenz</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaTally.Core\NovaTally.Core.csproj" />
+    <ProjectReference Include="..\NovaTally.Server\NovaTally.Server.csproj" />
+  </ItemGroup>
+
+  <!-- Das WebView2-Paket verweist auch auf seine WPF-Hülle; NovaTally nutzt nur WinForms. Ohne sie keine
+       WindowsBase-Konflikte und eine DLL weniger im Programmordner. -->
+  <Target Name="WebView2OhneWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

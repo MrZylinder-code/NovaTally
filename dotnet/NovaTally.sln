@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NovaTally.Cli", "NovaTally.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NovaTally.Server", "NovaTally.Server\NovaTally.Server.csproj", "{18821C76-D8D5-435A-9A09-220D59EC6B12}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NovaTally.App", "NovaTally.App\NovaTally.App.csproj", "{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -69,6 +71,18 @@ Global
 		{18821C76-D8D5-435A-9A09-220D59EC6B12}.Release|x64.Build.0 = Release|Any CPU
 		{18821C76-D8D5-435A-9A09-220D59EC6B12}.Release|x86.ActiveCfg = Release|Any CPU
 		{18821C76-D8D5-435A-9A09-220D59EC6B12}.Release|x86.Build.0 = Release|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Debug|x64.Build.0 = Debug|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Debug|x86.Build.0 = Debug|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Release|x64.ActiveCfg = Release|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Release|x64.Build.0 = Release|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Release|x86.ActiveCfg = Release|Any CPU
+		{3A9AA584-A2E0-472A-A2C3-91A0AD7C5F97}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
