@@ -49,7 +49,8 @@ public sealed class ServerPostTests : IDisposable
         Assert.Equal("light", st.Json!["theme"]!.GetValue<string>());
         Assert.Equal(PyOsPath.NormPath(_f.Temp.Dir), st.Json!["extra_folders"]![0]!.GetValue<string>());
         Assert.Equal("Unbekanntes Thema", Err(_f.Req("/api/settings", new { theme = "pink" })));
-        Assert.Equal("Ordner nicht gefunden: /gibt/es/nicht", Err(_f.Req("/api/settings", new { extra_folders = new[] { "/gibt/es/nicht" } })));
+        Assert.Equal("Ordner nicht gefunden: " + PyOsPath.NormPath("/gibt/es/nicht"),
+                     Err(_f.Req("/api/settings", new { extra_folders = new[] { "/gibt/es/nicht" } })));
         Assert.Equal("Liste von Ordnern erwartet", Err(_f.Req("/api/settings", new { extra_folders = "abc" })));
         _f.Req("/api/settings", new { paused = false, theme = "dark", extra_folders = Array.Empty<string>() });
         Assert.Equal("[]", _f.Db.GetSettingJson("extra_folders")!.ToJsonString());
@@ -67,8 +68,8 @@ public sealed class ServerPostTests : IDisposable
         Assert.False(_f.Req("/api/settings", new { update_auto = "" }).Json!["update_auto"]!.GetValue<bool>());
         // gespeichert wird JSON-Text wie json.dumps in Python
         _f.Req("/api/settings", new { extra_folders = new[] { _f.Temp.Dir, _f.Temp.Dir + "/" } });
-        Assert.Equal($"[\"{_f.Temp.Dir}\"]",
-                     _f.Db.One("SELECT value FROM settings WHERE key='extra_folders'", r => r.GetString(0)));
+        var stored = _f.Db.One("SELECT value FROM settings WHERE key='extra_folders'", r => r.GetString(0))!;
+        Assert.Equal("[" + PyJson.Dumps(JsonValue.Create(PyOsPath.NormPath(_f.Temp.Dir))) + "]", stored);
     }
 
     [Fact]

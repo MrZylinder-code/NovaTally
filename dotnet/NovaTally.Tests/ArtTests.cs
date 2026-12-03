@@ -258,6 +258,12 @@ public sealed class ArtTests : IDisposable
         Assert.Null(Db.Game(g.Id)!.CoverV);
         Assert.Null(Art.Read(Db, g.Id, "cover"));
         Art.RemoveCover(Db, g.Id);  // zweimal geht
+        // größere Datei (von Hand abgelegt): gelesen wird wie f.read(MAX_UPLOAD + 1) höchstens ein Byte mehr als erlaubt
+        var big = new byte[Art.MaxUpload + 5000];
+        "GIF89a"u8.CopyTo(big);
+        File.WriteAllBytes(Art.CoverPath(Db, g.Id), big);
+        Assert.Equal(Art.MaxUpload + 1, Art.Read(Db, g.Id, "cover")!.Value.Data.Length);
+        File.Delete(Art.CoverPath(Db, g.Id));
         Assert.False(Art.SaveIcon(Db, g.Id, (1, 1, new byte[4])));  // durchsichtig: nicht gespeichert
         Assert.Null(Art.Read(Db, g.Id, "icon"));
     }

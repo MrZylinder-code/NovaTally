@@ -41,7 +41,8 @@ PAGES = [
 
 
 def find_chromium():
-    for cand in (os.environ.get("CHROMIUM"), "chromium", "chromium-browser", "google-chrome", "chrome"):
+    # google-chrome zuerst: das Snap-Chromium (z. B. auf GitHub-Runnern) darf nicht in /tmp schreiben
+    for cand in (os.environ.get("CHROMIUM"), "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
         if cand and shutil.which(cand):
             return shutil.which(cand)
     sys.exit("Chromium nicht gefunden (CHROMIUM setzen)")
@@ -213,10 +214,14 @@ def main():
                                    f"--user-data-dir={tmp / 'chromium'}", "about:blank"],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port_file = tmp / "chromium" / "DevToolsActivePort"
-        for _ in range(150):
+        for _ in range(300):
             if port_file.exists() and port_file.read_text().strip():
                 break
+            if chrome.poll() is not None:
+                sys.exit(f"Chromium ist beim Start beendet (Exit-Code {chrome.returncode}); CHROMIUM auf einen anderen Browser setzen")
             time.sleep(0.1)
+        else:
+            sys.exit("Chromium meldet keinen DevTools-Port (CHROMIUM auf einen anderen Browser setzen)")
         cdp = Cdp(int(port_file.read_text().split()[0]))
         for domain in ("Runtime", "Page", "Log"):
             cdp.call(f"{domain}.enable")

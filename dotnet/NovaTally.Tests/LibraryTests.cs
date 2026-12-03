@@ -202,9 +202,9 @@ public sealed class LibraryTests : IDisposable
     {
         var lib = Lib(new FakeRegistry(), new() { ["ProgramFiles"] = "/pf", ["ProgramFiles(x86)"] = "/pf86" }, ["/c", "/d"]);
         var f = lib.TypicalFolders();
-        Assert.Equal(("/pf/EA Games", "ea"), f[0]);
-        Assert.Contains(("/d/Riot Games", "riot"), f);
-        Assert.Contains(("/c/XboxGames", "xbox"), f);
+        Assert.Equal((PyOsPath.Join("/pf", "EA Games"), "ea"), f[0]);
+        Assert.Contains((PyOsPath.Join("/d", "Riot Games"), "riot"), f);
+        Assert.Contains((PyOsPath.Join("/c", "XboxGames"), "xbox"), f);
         Assert.Equal(10, f.Count);
         Assert.Empty(Lib().TypicalFolders());
     }

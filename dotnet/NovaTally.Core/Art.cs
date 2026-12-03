@@ -194,12 +194,14 @@ public static class Art
         byte[] data;
         try
         {
+            // höchstens MaxUpload + 1 Byte wie f.read(MAX_UPLOAD + 1) – aber ohne 10-MB-Puffer für jedes kleine Symbol
             using var f = File.OpenRead(path);
-            var buf = new byte[MaxUpload + 1];
-            int n = 0, r;
-            while (n < buf.Length && (r = f.Read(buf, n, buf.Length - n)) > 0)
-                n += r;
-            data = buf[..n];
+            using var ms = new MemoryStream();
+            var buf = new byte[81920];
+            int r;
+            while (ms.Length <= MaxUpload && (r = f.Read(buf, 0, (int)Math.Min(buf.Length, MaxUpload + 1 - ms.Length))) > 0)
+                ms.Write(buf, 0, r);
+            data = ms.ToArray();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
