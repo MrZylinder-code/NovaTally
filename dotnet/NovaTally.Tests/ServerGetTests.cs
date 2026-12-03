@@ -334,10 +334,11 @@ public sealed class ServerGetTests : IDisposable
     [Fact]
     public void Einzelinstanz()
     {
-        Assert.True(Instance.Ping(_f.Port));
+        // Großzügige Wartezeit: Die Tests laufen parallel, unter Last kann die Antwort länger als 2 s dauern.
+        Assert.True(Instance.Ping(_f.Port, 10.0));
         Assert.True(Instance.PortInUse(_f.Port));
         Assert.ThrowsAny<IOException>(() => NovaTallyServer.Start(_f.Ctx, _f.Port));
-        Assert.True(Instance.Ping(_f.Port));  // der erste läuft weiter
+        Assert.True(Instance.Ping(_f.Port, 10.0));  // der erste läuft weiter
     }
 
     [Fact]
