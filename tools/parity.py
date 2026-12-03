@@ -11,6 +11,9 @@ Szenen (je feste Uhrzeit):
   schema-vX     Test-DB im Schema einer alten Version, von C# ergänzt – Python liest sie
   http-get      Python-Server (tools/parity_server.py) und C#-Server (NovaTally.Cli serve) auf Kopien derselben
                 Demo-DB mit fester Uhrzeit: jede GET-Route (Statuscode, Header, JSON bzw. Bytes)
+  library       Bibliotheks-Parser (VDF, ACF, libraryfolders, Steam, Steam-Spielzeit, Epic, Unterordner, installierte
+                Programme, Gesamtscan, Zusammenfassung) auf dieselben Beispieldateien: `NovaTally.Cli library` gegen
+                novatally/library.py
   http-post     dieselbe Folge von POST-Aufrufen (gültige und ungültige Eingaben) gegen beide Server; verglichen
                 werden die Antworten und danach der Inhalt beider Datenbanken, Sicherungen und Bilder
 
@@ -42,7 +45,7 @@ time.tzset()
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from novatally import backup, demo, stats  # noqa: E402
+from novatally import backup, demo, library, stats  # noqa: E402
 from novatally.db import Database  # noqa: E402
 
 CLI_PROJECT = ROOT / "dotnet" / "NovaTally.Cli" / "NovaTally.Cli.csproj"
@@ -591,6 +594,184 @@ def http_post_scene(dotnet, tmp, now, report):
     return len(cases)
 
 
+# ------------------------------------------------------------------ Bibliotheks-Parser
+VDF_SAMPLES = {
+    "einfach.vdf": '"a"\n{\n\t"b"\t\t"c"\n}\n',
+    "verschachtelt.vdf": LOCALCONFIG,
+    "kommentare.vdf": '// Kopf\n"a" { "x" "1" [$WIN32] "x" "2" // Rest\n "y" "\\"z\\"" }\n"a" { "w" "3" }\n"b" "c"\n',
+    "kaputt.vdf": '"a" { "apps" { "1" { "Playtime" "x" ',
+    "nur_klammern.vdf": '}}} { "a" "b" } "c"',
+    "leer.vdf": "",
+    "bom_crlf.vdf": '\ufeff"Root"\r\n{\r\n\t"Name"\t"Ünïcødé 🎮"\r\n\t"Leer"\t""\r\n}\r\n',
+    "ohne_anfuehrung.vdf": 'Root { Key Value "apps" { 12 { Playtime 7 } } }',
+    "grossklein.vdf": '"userlocalconfigstore" { "SOFTWARE" { "valve" { "STEAM" { "APPS" { "5" { "PLAYTIME" "9" } '
+                      '"6" { "playtime" "-1" } "7" { "Playtime" "1e3" } "٣" { "Playtime" "٤٢" } '
+                      '"8" { "Playtime" " 12 " } "9" { "Playtime" "99999999999999999999" } } } } } }',
+    "apps_tief.vdf": '"x" { "y" { "z" { "apps" { "1" { "Playtime" "5" } } } } "apps" "text" }',
+    "doppelt.vdf": '"a" "1"\n"a" { "b" "2" }\n"a" "3"\n"c" { "d" "4" }\n"c" "5"\n',
+}
+ACF_SAMPLES = {
+    "normal.acf": '"AppState"\n{\n\t"appid"\t\t"730"\n\t"name"\t\t"Counter-Strike 2"\n\t"installdir"\t\t"Counter-Strike Global Offensive"\n}\n',
+    "gross.acf": '"AppState"\n{\n "AppID" "7"\n "Name" "x"\n "name" "Spiel"\n "InstallDir" "D:\\\\Spiele\\\\X"\n}',
+    "unvollstaendig.acf": '"AppState" { "appid" "1" }',
+    "leer.acf": "",
+    "unicode.acf": '"appid" "2"\n"name" "Ärger – 2 ™"\n"installdir" "Ärger"\n',
+}
+LIBRARYFOLDERS_SAMPLES = {
+    "neu.vdf": '"libraryfolders"\n{\n "0"\n {\n  "path"  "C:\\\\Program Files (x86)\\\\Steam"\n  "label" ""\n }\n'
+               ' "1"\n {\n  "path"  "D:\\\\SteamLibrary"\n }\n}\n',
+    "alt.vdf": '"LibraryFolders"\n{\n "TimeNextStatsReport" "1"\n "1" "E:\\\\Games"\n}\n',
+    "leer.vdf": "",
+    "PATH.vdf": '"PATH" "X:\\\\A"\n"path"\t"Y:\\\\B\\\\"\n',
+}
+
+
+def write_library_samples(tmp):
+    """Beispieldateien und -ordner anlegen; liefert die Spezifikation für `NovaTally.Cli library`."""
+    spec = {k: [] for k in ("parse_vdf", "parse_acf", "parse_libraryfolders", "steam_games", "steam_playtimes",
+                            "epic_games", "subfolder_games", "scan")}
+    for group, samples in (("parse_vdf", VDF_SAMPLES), ("parse_acf", ACF_SAMPLES),
+                           ("parse_libraryfolders", LIBRARYFOLDERS_SAMPLES)):
+        folder = tmp / group
+        folder.mkdir()
+        for name, text in samples.items():
+            (folder / name).write_text(text, encoding="utf-8", newline="")
+            spec[group].append(str(folder / name))
+    # Steam: zwei Bibliotheken, Ausschlüsse, doppelt genannte Bibliothek, kaputtes Manifest
+    steam, lib2 = tmp / "Steam", tmp / "Bib2"
+    for d in (steam / "steamapps", lib2 / "steamapps"):
+        d.mkdir(parents=True)
+    (steam / "steamapps" / "libraryfolders.vdf").write_text(
+        f'"libraryfolders"\n{{\n "0" {{ "path" "{steam}" }}\n "1" {{ "path" "{lib2}/" }}\n "2" {{ "path" "{lib2}" }}\n}}\n')
+    for folder, appid, name, inst in ((steam, "730", "Counter-Strike 2", "Counter-Strike Global Offensive"),
+                                      (steam, "228980", "Steamworks Common Redistributables", "Steamworks Shared"),
+                                      (lib2, "1145350", "Hades II", "Hades II"),
+                                      (lib2, "1493710", "Proton Experimental", "Proton - Experimental"),
+                                      (lib2, "431960", "Wallpaper Engine", "wallpaper_engine"),
+                                      (lib2, "1", "Some SDK Tool", "sdk"), (lib2, "2", "Ohne Ordner", ""),
+                                      (lib2, "3", "Ärger", "Ärger")):
+        (folder / "steamapps" / f"appmanifest_{appid}.acf").write_text(
+            f'"AppState"\n{{\n "appid"  "{appid}"\n "name"  "{name}"\n "installdir"  "{inst}"\n}}\n', encoding="utf-8")
+    (lib2 / "steamapps" / "appmanifest_kaputt.acf").write_bytes(b"\xff\xfe\x00")
+    spec["steam_games"] += [str(steam), str(tmp / "fehlt"), ""]
+    # Steam-Spielzeit: neuestes Konto zählt
+    for account, text, mtime in (("111", LOCALCONFIG, 1_700_000_000), ("222", VDF_SAMPLES["grossklein.vdf"], 1_700_000_500),
+                                 ("333", "", 1_600_000_000)):
+        f = steam / "userdata" / account / "config" / "localconfig.vdf"
+        f.parent.mkdir(parents=True)
+        f.write_text(text, encoding="utf-8")
+        os.utime(f, (mtime, mtime))
+    (steam / "userdata" / "datei").write_text("x")
+    spec["steam_playtimes"] += [str(steam), str(tmp / "fehlt"), str(lib2)]
+    # Epic
+    epic = tmp / "epic"
+    epic.mkdir()
+    items = {
+        "a.item": {"DisplayName": "Fortnite", "InstallLocation": "/x/Fortnite", "AppName": "Fortnite"},
+        "b.item": "kaputt",
+        "c.item": {"DisplayName": "UE", "InstallLocation": "/x/UE_5.3", "AppName": "UE_5.3"},
+        "d.item": {"DisplayName": "Tool", "InstallLocation": "/x/Tool", "bIsExecutable": False},
+        "e.item": {"DisplayName": "", "InstallLocation": "/x/Leer"},
+        "f.item": {"DisplayName": "Ärger", "InstallLocation": "/x//Ärger/./", "bIsExecutable": 0},
+        "g.item": {"DisplayName": "Zahl", "InstallLocation": "/x/Zahl", "bIsExecutable": "ja", "AppName": None},
+        "h.item": {"DisplayName": "Liste", "InstallLocation": "/x/Liste", "AppName": ["UE_"]},
+        "i.item": {"DisplayName": "Groß", "InstallLocation": "/X/GROSS/", "AppName": "ue_klein"},
+    }
+    for name, data in items.items():
+        (epic / name).write_text(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    (epic / "unterordner.item").mkdir()
+    epic_bad = tmp / "epic-kaputt"
+    epic_bad.mkdir()
+    (epic_bad / "a.item").write_text("[1, 2]")
+    spec["epic_games"] += [str(epic), str(epic_bad), str(tmp / "fehlt")]
+    # Unterordner
+    spiele = tmp / "spiele"
+    for n in ("Spiel A", "Riot Client", "Launcher", "Spiel B", ".versteckt", "Ärger", "Zeta", "zeta", "$RECYCLE.BIN",
+              "Épée", "🎮 Spiel", "a" * 100):
+        (spiele / n).mkdir(parents=True)
+    (spiele / "datei.txt").write_text("x")
+    (spiele / "Verweis").symlink_to(spiele / "Spiel A")
+    spec["subfolder_games"] += [str(spiele), str(tmp / "fehlt"), str(spiele / "datei.txt"), str(spiele) + "/"]
+    spec["scan"] += [str(spiele), str(spiele) + "/", str(tmp / "fehlt"), str(steam / "steamapps")]
+    # Installierte Programme
+    root = "/pf86"
+    spec["uninstall_games"] = [
+        {"DisplayName": "Path of Exile", "Publisher": "Grinding Gear Games", "InstallLocation": None,
+         "DisplayIcon": f'"{root}/Grinding Gear Games/Path of Exile/PathOfExile.exe",0'},
+        {"DisplayName": "Diablo IV", "Publisher": "Blizzard Entertainment", "InstallLocation": f"{root}/Diablo IV/"},
+        {"DisplayName": "Dragon Age: Origins", "Publisher": "Electronic Arts", "InstallLocation": f"{root}/Dragon Age"},
+        {"DisplayName": "Riot Vanguard", "Publisher": "Riot Games, Inc.", "InstallLocation": f"{root}/Riot Vanguard"},
+        {"DisplayName": "Battle.net", "Publisher": "Blizzard Entertainment", "InstallLocation": f"{root}/Battle.net"},
+        {"DisplayName": "EA app", "Publisher": "Electronic Arts", "InstallLocation": f"{root}/EA"},
+        {"DisplayName": "Origin", "Publisher": "Electronic Arts", "InstallLocation": f"{root}/Origin"},
+        {"DisplayName": "Rockstar Games Launcher", "Publisher": "Rockstar Games", "InstallLocation": f"{root}/RGL"},
+        {"DisplayName": "Notepad++", "Publisher": "Notepad++ Team", "InstallLocation": f"{root}/npp"},
+        {"DisplayName": "Kaputt", "Publisher": "Blizzard Entertainment", "InstallLocation": "/"},
+        {"DisplayName": "Ohne Ort", "Publisher": "Wargaming.net", "InstallLocation": "", "DisplayIcon": "x.ico"},
+        {"DisplayName": None, "Publisher": "Blizzard Entertainment", "InstallLocation": f"{root}/X"},
+        {"DisplayName": "  World of Tanks  ", "Publisher": "WARGAMING.NET", "InstallLocation": f' "{root}/WoT" '},
+        {"DisplayName": "Genshin Impact", "Publisher": "COGNOSPHERE PTE. LTD.", "InstallLocation": None,
+         "DisplayIcon": f"{root}/Genshin/launcher.EXE"},
+        {"DisplayName": "Cyberpunk 2077", "Publisher": "CD PROJEKT RED", "InstallLocation": f"{root}/Games/Launcher"},
+        {"DisplayName": "Warframe", "Publisher": "Digital Extremes", "InstallLocation": None, "DisplayIcon": "warframe.exe"},
+        {"DisplayName": "Ohne Hersteller", "Publisher": None, "InstallLocation": f"{root}/OH"},
+        {"DisplayName": "Diablo IV", "Publisher": "Blizzard Entertainment", "InstallLocation": f"{root}//Diablo IV"},
+    ]
+    spec["ignored"] = ["steam:730", "folder:" + os.path.normpath(str(spiele / "Zeta")), "gibt:esnicht"]
+    return spec
+
+
+def py_library(spec):
+    """Dasselbe wie `NovaTally.Cli library` mit novatally/library.py."""
+    def entries(es):
+        return [list(e) for e in es]
+
+    def epic(d):
+        try:
+            return entries(library.epic_games(d))
+        except (AttributeError, TypeError):
+            return "Fehler"
+
+    vdfs = [library.parse_vdf(Path(f).read_text(encoding="utf-8", errors="replace")) for f in spec["parse_vdf"]]
+    uninstall = library.uninstall_games(spec["uninstall_games"])
+    scanned = library.scan(spec["scan"])
+    out = {
+        "parse_vdf": vdfs,
+        "steam_app_playtimes": [library.steam_app_playtimes(v) for v in vdfs],
+        "parse_acf": [library.parse_acf(Path(f).read_text(encoding="utf-8", errors="replace")) for f in spec["parse_acf"]],
+        "parse_libraryfolders": [library.parse_libraryfolders(Path(f).read_text(encoding="utf-8", errors="replace"))
+                                 for f in spec["parse_libraryfolders"]],
+        "steam_games": [entries(library.steam_games(d)) for d in spec["steam_games"]],
+        "steam_playtimes": [library.steam_playtimes(d) for d in spec["steam_playtimes"]],
+        "epic_games": [epic(d) for d in spec["epic_games"]],
+        "subfolder_games": [entries(library.subfolder_games(d, "custom")) for d in spec["subfolder_games"]],
+        "uninstall_games": entries(uninstall),
+        "scan": entries(scanned),
+        "summarize": library.summarize(scanned + uninstall, spec["ignored"]),
+    }
+    return json.loads(json.dumps(out))
+
+
+def library_scene(dotnet, tmp, report):
+    tmp.mkdir()
+    spec = write_library_samples(tmp)
+    spec_file = tmp / "spec.json"
+    spec_file.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    saved = {k: os.environ.pop(k) for k in GENERIC_ENV if k in os.environ}  # C# liest im Vergleich keine Umgebung
+    try:
+        expected = py_library(spec)
+    finally:
+        os.environ.update(saved)
+    actual = json.loads(cs(dotnet, "library", spec_file))
+    diffs = []
+    compare(expected, actual, "", diffs)
+    report.append(("library", NOWS[0], count_values(expected), diffs))
+
+
+GENERIC_ENV = ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "windir", "APPDATA", "LOCALAPPDATA",
+               "USERPROFILE", "PROGRAMDATA", "PUBLIC")
+
+
 def integrity(path):
     con = sqlite3.connect(path)
     try:
@@ -641,7 +822,9 @@ def main():
             cols = [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(games)")]
             assert "merged_into" in cols, cols
             check(dotnet, fixture.stem, path, NOWS[0], report)
-        # 5. Beide Server über HTTP
+        # 5. Bibliotheks-Parser
+        library_scene(dotnet, tmp / "library", report)
+        # 6. Beide Server über HTTP
         for now in NOWS:
             folder = tmp / datetime.fromtimestamp(now).strftime("http-%Y%m%d")
             folder.mkdir()

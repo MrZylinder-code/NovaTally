@@ -59,7 +59,7 @@ internal static class LibraryCommand
         e?[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     private static JsonObject Minutes(OrderedDictionary<string, System.Numerics.BigInteger> m) =>
-        new(m.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create((long)kv.Value))));
+        new(m.Select(kv => KeyValuePair.Create(kv.Key, JsonNode.Parse(kv.Value.ToString()))));  // auch sehr große Zahlen
 
     private static JsonArray Entries(IEnumerable<LibraryEntry> entries) =>
         new(entries.Select(e => (JsonNode?)new JsonArray(e.Folder, e.Key, e.Name, e.Source, e.Appid)).ToArray());
