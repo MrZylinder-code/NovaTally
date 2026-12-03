@@ -56,3 +56,7 @@ public sealed record GameStatusInfo(string Status, string? Finished);
 
 /// <summary>Wochenlimit und -ziel eines Spiels in Sekunden (<c>game_goals</c>); null: keins.</summary>
 public sealed record GameGoals(long? Limit, long? Goal);
+
+/// <summary>Spiel, das der Import von „vorher gespielt“ anlegt; <see cref="NameKnown"/>: Name aus Bibliothek oder
+/// Steam-Cache (sonst Ausweichname, der beim nächsten Import ersetzt wird).</summary>
+public sealed record ImportedGame(string Key, string Name, string? Appid, bool NameKnown);

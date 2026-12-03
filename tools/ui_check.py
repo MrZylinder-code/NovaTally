@@ -313,7 +313,19 @@ def main():
             cdp.problems.append(f"Statusfilter: {shown} Kacheln, {badges} Plaketten, erwartet {expected}")
         elif out:
             cdp.screenshot(out / "statusfilter.png")
-        cdp.eval("localStorage.removeItem('novatally.gamesStatus')")
+        cdp.eval("localStorage.removeItem('novatally.gamesStatus'); state.gamesStatus = 'all'")
+        # Spiel nur mit Steam-Zeit (2.2: legt der Steam-Import an, die Demo hat Portal 2): in der Liste und mit Spielseite
+        steam_only = next((g for g in api(port, "games") if not g["seconds"] and g.get("prior")), None)
+        cdp.call("Page.navigate", url=base + "#/uebersicht")  # gleiche Adresse lädt nicht neu
+        cdp.wait_for(".kpis")
+        visit("nur-steam", "#/spiele", ".tile")
+        tiles = cdp.eval("[...document.querySelectorAll('.tile')].filter(t => t.textContent.includes('nur auf Steam')).length")
+        good = steam_only is not None and tiles == 1
+        print(f"{'OK ' if good else 'ROT'} spiel nur mit steam-zeit in der liste ({tiles})")
+        if not good:
+            cdp.problems.append(f"Spiel nur mit Steam-Zeit: API {steam_only and steam_only['name']}, Kacheln {tiles}")
+        if steam_only:
+            visit("nur-steam-seite", f"#/spiele/{steam_only['id']}", ".prior-card")
         # Jahreshinweis schließen: merkt sich das Jahr (POST yearly/seen)
         cdp.call("Page.navigate", url=base + "#/uebersicht")
         if cdp.wait_for("#yearly-close"):
@@ -349,7 +361,7 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES) + len(LATER_PAGES) + 2} Ansichten, {len(failed)} Fehler")
+    print(f"\n{len(PAGES) + len(LATER_PAGES) + 4} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 

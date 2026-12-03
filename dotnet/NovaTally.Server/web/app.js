@@ -880,8 +880,9 @@ async function renderGames() {
   const key = location.hash;
   const games = await api('games');
   if (!isCurrent(key)) return;
+  const steamOnly = games.filter(g => !g.seconds && g.prior).length;
   main.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'} mit Spielzeit</div></div>
+    <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'}${steamOnly ? ` · davon ${steamOnly} nur mit Steam-Zeit von vorher` : ''}</div></div>
       <div class="games-tools">
         <input class="input" id="search" type="search" placeholder="Spiel suchen …" value="${esc(state.gamesQuery)}">
         <select class="input status-filter" id="status-filter" aria-label="Nach Status filtern">${[['all', 'Alle Status']].concat(STATUS_ORDER.map(v => [v, STATUS[v]]), [['none', 'Ohne Status']])
@@ -897,7 +898,7 @@ async function renderGames() {
     const list = games.filter(g => (!q || g.name.toLowerCase().includes(q)) &&
       (sf === 'all' || (sf === 'none' ? !g.status : g.status === sf)));
     const cmp = {
-      time: (a, b) => b.seconds - a.seconds,
+      time: (a, b) => (b.seconds + (b.prior || 0)) - (a.seconds + (a.prior || 0)),  // mit Steam-Zeit von vorher
       last: (a, b) => (b.last || 0) - (a.last || 0),
       name: (a, b) => a.name.localeCompare(b.name, 'de'),
     }[state.gamesSort];
@@ -905,9 +906,11 @@ async function renderGames() {
     grid.innerHTML = list.length ? list.map(g => `<a class="card tile" href="#/spiele/${g.id}">
         ${coverHtml(g)}${statusBadge(g.status)}
         <div class="body"><div class="name" title="${esc(g.name)}">${esc(g.name)}</div>
-          <div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
+          ${!g.seconds && g.prior ? `<div class="row"><div class="hours">${esc(fmtHours(g.prior))}</div><div class="last">nur auf Steam</div></div>
+          <div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">noch nicht mit NovaTally gespielt</div>`
+          : `<div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
           <div class="last"><span class="swatch" style="background:${seriesColor(g.slot)}"></span>${esc(relDay(g.last))}</div></div>
-          ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}
+          ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}`}
         </div></a>`).join('')
       : `<div class="card empty" style="grid-column:1/-1">${games.length ? 'Kein Spiel passt zu Suche und Filter.' : 'Noch keine Spiele erfasst. Starte ein Spiel – NovaTally erkennt es automatisch.'}</div>`;
     wireCovers(grid);
@@ -938,7 +941,7 @@ async function renderGame(id) {
       <div class="detail-info">
         <div><span class="badge">${esc(SOURCE_LABELS[g.source] || g.source || 'Unbekannt')}</span>${g.ignored ? ' <span class="badge">ausgeschlossen</span>' : ''} ${statusBadge(g.status)}</div>
         <h1>${esc(g.name)}</h1>
-        <div class="muted">${esc(fmtDur(g.seconds))} gespielt · zuletzt ${esc(relDay(g.last))}</div>
+        <div class="muted">${g.session_count || !g.prior ? `${esc(fmtDur(g.seconds))} gespielt · zuletzt ${esc(relDay(g.last))}` : `Noch nicht mit NovaTally gespielt · ${esc(fmtHours(g.prior.seconds))} auf Steam von vorher`}</div>
         <div class="detail-actions">
           <button class="btn small" id="btn-rename">Umbenennen</button>
           <button class="btn small" id="btn-cover">Bild ändern</button>
@@ -1372,11 +1375,11 @@ async function renderSettings() {
     const r = await act(() => api('steam/import', {}));
     if (!r) return;
     showSteam(r.steam_import);
-    toast(r.stored ? `Steam-Spielzeit für ${r.stored} ${r.stored === 1 ? 'Spiel' : 'Spiele'} übernommen (${r.known} davon schon in NovaTally)`
+    toast(r.stored ? `Steam-Spielzeit für ${r.stored} ${r.stored === 1 ? 'Spiel' : 'Spiele'} übernommen (${r.known} davon schon in NovaTally${r.added ? `, ${r.added} neu in der Sammlung` : ''})`
       : 'Steam meldet keine Spielzeit aus der Zeit vor NovaTally.');
   });
   $('#steam-remove').addEventListener('click', async () => {
-    const ok = await openModal({ title: 'Steam-Spielzeit entfernen?', text: 'Die übernommene Spielzeit von vorher verschwindet von allen Spielseiten. Die von NovaTally erfasste Zeit bleibt unverändert. Übernehmen kannst du sie jederzeit erneut.', okLabel: 'Entfernen', danger: true });
+    const ok = await openModal({ title: 'Steam-Spielzeit entfernen?', text: 'Die übernommene Spielzeit von vorher verschwindet von allen Spielseiten. Spiele, die nur durch die Übernahme in die Sammlung kamen und sonst nichts haben (keine Sitzungen, kein Status, kein Ziel, kein Preis), verschwinden mit. Die von NovaTally erfasste Zeit bleibt unverändert. Übernehmen kannst du sie jederzeit erneut.', okLabel: 'Entfernen', danger: true });
     if (!ok) return;
     const r = await act(() => api('steam/import/remove', {}), 'Steam-Spielzeit entfernt');
     if (r) showSteam(r.steam_import);
@@ -1404,7 +1407,7 @@ async function renderSettings() {
 
 function steamText(si) {
   if (!si.available) return 'Im Demo-Modus nicht verfügbar.';
-  const what = 'Liest die Spielzeit aus der lokalen Steam-Datei (ohne Internet) und zeigt sie auf der Spielseite als „vorher gespielt“ – getrennt von der Zeit aus NovaTally.';
+  const what = 'Liest die Spielzeit aus den lokalen Steam-Dateien (ohne Internet) und zeigt sie auf der Spielseite als „vorher gespielt“ – getrennt von der Zeit aus NovaTally. Spiele, die NovaTally noch nicht kennt (auch deinstallierte), kommen dabei in die Sammlung.';
   if (!si.count) return what;
   return `Für ${si.count} ${si.count === 1 ? 'Spiel' : 'Spiele'} übernommen am ${esc(fmtDateShort(si.last))}. Erneut übernehmen aktualisiert die Werte.`;
 }

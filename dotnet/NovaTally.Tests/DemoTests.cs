@@ -16,13 +16,16 @@ public sealed class DemoTests : IDisposable
         double now = T.Ts(2026, 3, 12, 22);
         Assert.True(Demo.Fill(Db, now, tz: T.Berlin));
         Assert.False(Demo.Fill(Db, now, tz: T.Berlin));  // nur in eine leere Datenbank
-        Assert.Equal(15, Db.Games().Count);
+        Assert.Equal(16, Db.Games().Count);  // 15 gespielt + Portal 2 nur mit Steam-Zeit (2.2)
         Assert.True(Db.SessionCount() > 500);
         var lol = Db.GameByKey("folder:demo-league")!;
         Assert.Equal("league of legends.exe", lol.OnlyExe);
         Assert.Equal(["leagueclient.exe", "leagueclientux.exe", "league of legends.exe"],
                      Db.GameExes(lol.Id).Select(e => e.Exe));
-        Assert.Equal(4, Db.PriorInfo("steam").Count);
+        Assert.Equal(5, Db.PriorInfo("steam").Count);
+        var portal = Db.GameByKey("steam:620")!;
+        Assert.Equal(("Portal 2", "steam", "620", 0L), (portal.Name, portal.Source, portal.Appid, Db.GameSeconds(portal.Id)));
+        Assert.Equal(1_450 * 60, Db.PriorDetail(portal.Id)!.Seconds);
         Assert.Equal(8, Db.AllStatuses().Count);
         Assert.Equal(new GameStatusInfo("finished", "2025-07-05"), Db.GetStatus(Db.GameByKey("steam:1086940")!.Id));
         // Die lange Nacht über Mitternacht (Factorio, vor 9 Tagen 22:40 bis 2:45)

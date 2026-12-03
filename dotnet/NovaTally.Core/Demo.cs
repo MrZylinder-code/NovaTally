@@ -30,8 +30,11 @@ public static class Demo
     /// <summary>Steam-Spielzeit in Minuten (für „vorher gespielt“): mehr, als NovaTally in der Demo gezählt hat.</summary>
     public static readonly IReadOnlyDictionary<string, long> DemoSteamMinutes = new Dictionary<string, long>
     {
-        ["730"] = 52_000, ["413150"] = 9_300, ["292030"] = 14_800, ["367520"] = 2_000,
+        ["730"] = 52_000, ["413150"] = 9_300, ["292030"] = 14_800, ["367520"] = 2_000, ["620"] = 1_450,
     };
+
+    /// <summary>Spiele nur mit Steam-Zeit (vor NovaTally gespielt, heute nicht installiert) – legt der Import an (2.2).</summary>
+    public static readonly IReadOnlyList<(string Appid, string Name)> DemoSteamOnly = [("620", "Portal 2")];
 
     /// <summary>Status pro Spiel in der Demo.</summary>
     public static readonly IReadOnlyList<(string Key, string Status)> DemoStatus =
@@ -107,6 +110,7 @@ public static class Demo
             db.RecordExe("folder:demo-league", exe.ToLowerInvariant(), exe, t - ago * 86400);
         // Spielzeit „vorher gespielt“ wie nach „Steam-Spielzeit übernehmen“ (Minuten laut Steam)
         db.ImportPriorTimes("steam", DemoSteamMinutes.ToDictionary(kv => $"steam:{kv.Key}", kv => kv.Value * 60), t);
+        db.AddImportedGames("steam", DemoSteamOnly.Select(g => new ImportedGame("steam:" + g.Appid, g.Name, g.Appid, true)));
         // Status pro Spiel (2.1): „durchgespielt“ am letzten Spieltag
         foreach (var (key, status) in DemoStatus)
         {

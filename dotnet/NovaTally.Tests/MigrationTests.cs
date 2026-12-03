@@ -41,7 +41,7 @@ public sealed class MigrationTests : IDisposable
         Assert.Equal(["id", "key", "name", "source", "appid", "path", "ignored", "created", "only_exe", "icon_v",
                       "cover_v", "merged_into"], cols);
         var tables = db.All("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", r => r.GetString(0));
-        Assert.Equal(["game_exes", "game_goals", "game_status", "games", "prior_time", "sessions", "settings"], tables);
+        Assert.Equal(["game_exes", "game_goals", "game_status", "games", "imported_games", "prior_time", "sessions", "settings"], tables);
         Assert.Empty(db.AllStatuses());  // ohne Einstellung: wie 2.0.0
 
         Assert.Equal("light", db.GetSetting("theme", ""));
@@ -105,6 +105,61 @@ public sealed class MigrationTests : IDisposable
         Assert.Equal(poe.Id, db.Resolve(db.GameByKey("folder:poe-launcher")!.Id)!.Id);
         Assert.Equal(["pathofexile.exe"], db.GameExes(poe.Id).Select(e => e.Exe));
         Assert.DoesNotContain(db.Games(), g => g.Key == "folder:poe-launcher");
+    }
+
+    /// <summary>Erst 2.2 (importiert, legt Spiele an …), dann 2.1.1 (der echte Code von damals, Fixtures/V211), dann
+    /// wieder 2.2: Jede Version öffnet die Datei, sieht die Daten der anderen und arbeitet normal weiter.</summary>
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Version_2_1_1_oeffnet_eine_von_2_2_geaenderte_datenbank(string tag)
+    {
+        double now = T.Ts(2025, 11, 26, 12);
+        string path;
+        long portalId;
+        using (var db = Open(tag))
+        {
+            path = db.Path;
+            db.ImportPriorTimes("steam", new Dictionary<string, long> { ["steam:730"] = 100 * 3600, ["steam:620"] = 5 * 3600 }, now);
+            Assert.Equal(1, db.AddImportedGames("steam", [new ImportedGame("steam:620", "Portal 2", "620", true)]));
+            portalId = db.GameByKey("steam:620")!.Id;
+            db.SetStatus(portalId, GameStatuses.Backlog, null, now);
+            V22Extras(db, portalId);
+        }
+        using (var old = new V211.Database(path))
+        {
+            Assert.Contains(old.Games(), g => g.Id == portalId && g.Name == "Portal 2");
+            Assert.Equal(5 * 3600, old.PriorByGame()[portalId]);
+            Assert.Equal("backlog", old.GetStatus(portalId)!.Status);
+            var cs = old.GameByKey("steam:730")!;
+            Assert.Equal(2 * 3600 + 150 * 60, old.GameSeconds(cs.Id));
+            old.RenameGame(portalId, "Portal Zwei");
+            old.AddSession(portalId, now - 7200, now - 3600);
+            Assert.Equal(1, old.ImportPriorTimes("steam", new Dictionary<string, long> { ["steam:620"] = 6 * 3600 }, now).Known);
+            var poe = old.GameByKey("folder:poe")!;
+            var lol = old.GameByKey("folder:lol")!;
+            old.MergeGames(lol.Id, poe.Id);
+            using var parallel = new Database(path);  // 2.2 liest parallel mit
+            Assert.Contains(Stats.GamesList(parallel, now), g => g!["id"]!.GetValue<long>() == portalId);
+        }
+        using (var again = new Database(path))
+        {
+            var portal = again.Game(portalId)!;
+            Assert.Equal("Portal Zwei", portal.Name);
+            Assert.Equal(3600, again.GameSeconds(portalId));
+            Assert.Equal(5 * 3600, again.PriorDetail(portalId)!.Seconds);
+            V22ExtrasAfter(again, portalId);
+            again.ClearPriorTimes("steam");
+            Assert.Equal(0, again.RemoveUnusedImportedGames("steam"));  // umbenannt und gespielt: bleibt
+        }
+    }
+
+    /// <summary>Weitere Daten von 2.2 vor dem Öffnen mit 2.1.1 (Teilschritte nach dem Steam-Import ergänzen hier).</summary>
+    private static void V22Extras(Database db, long gameId)
+    {
+    }
+
+    private static void V22ExtrasAfter(Database db, long gameId)
+    {
     }
 
     [Fact]

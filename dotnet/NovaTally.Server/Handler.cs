@@ -652,16 +652,22 @@ internal sealed partial class Handler(ServerContext ctx, int port)
                     if (!GameLibrary.SteamExcludedAppids.Contains(appid))
                         seconds["steam:" + appid] = Py.ToInt64(min * 60);
                 var result = Db.ImportPriorTimes("steam", seconds);
+                // Spiele, die NovaTally noch nicht kennt (z. B. deinstalliert), bekommen einen Eintrag – sonst wäre
+                // ihre Zeit nirgends zu sehen
+                int added = Db.AddImportedGames("steam", SteamImportGames(Db.ImportCandidates("steam")));
+                Db.RemoveUnusedImportedGames("steam");
                 return Json(new JsonObject
                 {
-                    ["apps"] = result.Apps, ["stored"] = result.Stored, ["known"] = result.Known, ["ok"] = true,
+                    ["apps"] = result.Apps, ["stored"] = result.Stored, ["known"] = result.Known, ["added"] = added, ["ok"] = true,
                     ["steam_import"] = PriorJson(Db.PriorInfo("steam"), true),
                 });
             }
             case "/api/steam/import/remove":
             {
                 int removed = Db.ClearPriorTimes("steam");
-                return Json(Ok(("removed", removed), ("steam_import", PriorJson(Db.PriorInfo("steam"), !ctx.Demo))));
+                int games = Db.RemoveUnusedImportedGames("steam");  // nur durch den Import angelegt und sonst leer
+                return Json(Ok(("removed", removed), ("games_removed", games),
+                               ("steam_import", PriorJson(Db.PriorInfo("steam"), !ctx.Demo))));
             }
             case "/api/weekly/seen":
             {
@@ -817,6 +823,53 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         long? goal = body.ContainsKey("weekly_goal") ? GoalSeconds(body["weekly_goal"], "Wochenziel") : cur?.Goal;
         Db.SetGoals(game.Id, limit, goal);
         return Ok(("id", game.Id), ("weekly_limit", limit), ("weekly_goal", goal));
+    }
+
+    /// <summary>Steam-Typen, die nie ein Spiel sind (Proton, Laufzeitumgebungen, Werkzeuge, Konfiguration).</summary>
+    private static readonly HashSet<string> SteamNonGameTypes = new(StringComparer.OrdinalIgnoreCase) { "tool", "config" };
+
+    /// <summary>Namen für die Schlüssel <c>steam:&lt;appid&gt;</c>: installierte Spiele aus der Bibliothek, sonst der
+    /// lokale Steam-Cache, sonst „Steam-Spiel &lt;appid&gt;“. Ausgeschlossene Apps und Nicht-Spiele fallen weg.</summary>
+    private List<ImportedGame> SteamImportGames(List<string> keys)
+    {
+        var appids = keys.Where(k => k.StartsWith("steam:", StringComparison.Ordinal)).Select(k => k[6..])
+            .Where(a => a.Length > 0 && !GameLibrary.SteamExcludedAppids.Contains(a)).ToHashSet(StringComparer.Ordinal);
+        if (appids.Count == 0)
+            return [];
+        var library = new Dictionary<string, string>(StringComparer.Ordinal);
+        var steamPath = ctx.SteamPath ?? ctx.Library.FindSteamPath();
+        IEnumerable<LibraryEntry> entries = ctx.LibraryEntries();
+        if (ctx.SteamPath is not null)
+            entries = entries.Concat(ctx.Library.SteamGames(ctx.SteamPath));
+        foreach (var e in entries)
+            if (e.Source == "steam" && e.Appid is { } a && !library.ContainsKey(a) && e.Name.Trim().Length > 0)
+                library[a] = e.Name.Trim();
+        var missing = appids.Where(a => !library.ContainsKey(a)).ToHashSet(StringComparer.Ordinal);
+        var cache = missing.Count > 0 && !string.IsNullOrEmpty(steamPath)
+            ? SteamAppInfo.ReadNames(SteamAppInfo.PathIn(steamPath), missing, (m, e) => ctx.Log(m, e))
+            : [];
+        var output = new List<ImportedGame>();
+        foreach (var appid in appids.Order(StringComparer.Ordinal))
+        {
+            string name;
+            if (library.TryGetValue(appid, out var n))
+                name = n;
+            else if (cache.TryGetValue(appid, out var c))
+            {
+                if (c.Type is { } type && SteamNonGameTypes.Contains(type))
+                    continue;
+                name = c.Name;
+            }
+            else
+            {
+                output.Add(new ImportedGame("steam:" + appid, Database.FallbackSteamName(appid), appid, false));
+                continue;
+            }
+            if (GameLibrary.SteamExcludedWords.Any(w => name.ToLowerInvariant().Contains(w, StringComparison.Ordinal)))
+                continue;
+            output.Add(new ImportedGame("steam:" + appid, string.Concat(name.EnumerateRunes().Take(200)), appid, true));
+        }
+        return output;
     }
 
     private Reply UpdateInstall()

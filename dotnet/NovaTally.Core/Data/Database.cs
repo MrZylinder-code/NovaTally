@@ -66,6 +66,18 @@ public sealed class Database : IDisposable
         );
         """;
 
+    /// <summary>Tabellen ab 2.2 – wie <see cref="SchemaV21"/> nur ergänzt: 2.1 (und älter) öffnet die Datei weiter.</summary>
+    public const string SchemaV22 = """
+        CREATE TABLE IF NOT EXISTS imported_games (
+            game_id   INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            source    TEXT NOT NULL,          -- angelegt beim Übernehmen der Spielzeit von: 'steam'
+            auto_name TEXT NOT NULL           -- Name, den der Import gesetzt hat; anders als games.name: umbenannt
+        );
+        """;
+
+    /// <summary>Name für ein Steam-Spiel, dessen Namen NovaTally nirgends findet (wird beim nächsten Import ersetzt).</summary>
+    public static string FallbackSteamName(string appid) => "Steam-Spiel " + appid;
+
     /// <summary>Spiele, bei denen von Haus aus nur ein bestimmtes Programm zählt (Name in Kleinbuchstaben → EXE).
     /// League of Legends: Der Client (LeagueClient*.exe) liegt im Spielordner – gezählt wird nur das Match.</summary>
     public static readonly IReadOnlyDictionary<string, string> DefaultOnlyExe = new Dictionary<string, string>
@@ -99,6 +111,7 @@ public sealed class Database : IDisposable
             Execute("PRAGMA foreign_keys=ON");
             Execute(Schema);
             Execute(SchemaV21);
+            Execute(SchemaV22);
             Migrate();
             RepairMergedExtras();
         }
@@ -388,6 +401,12 @@ public sealed class Database : IDisposable
                 {
                     Execute("UPDATE games SET appid=? WHERE id=?", appid, row.Id);
                     row = row with { Appid = appid };
+                }
+                if (!string.IsNullOrEmpty(path) && string.IsNullOrEmpty(row.Path))
+                {
+                    // z. B. beim Steam-Import ohne Ordner angelegt, jetzt installiert: Ordner fürs Programmsymbol
+                    Execute("UPDATE games SET path=? WHERE id=?", path, row.Id);
+                    row = row with { Path = path };
                 }
                 return row;
             }
@@ -805,6 +824,65 @@ public sealed class Database : IDisposable
     }
 
     public int ClearPriorTimes(string source) => Execute("DELETE FROM prior_time WHERE source=?", source);
+
+    /// <summary>Schlüssel, für die der Import einen Spiel-Eintrag anlegen oder dessen Namen auffrischen könnte:
+    /// übernommene Zeit ohne Spiel, und vom Import angelegte Spiele, die noch ihren automatischen Namen tragen.</summary>
+    public List<string> ImportCandidates(string source) => All(
+        "SELECT p.key FROM prior_time p LEFT JOIN games g ON g.key = p.key WHERE p.source=? AND g.id IS NULL " +
+        "UNION SELECT g.key FROM imported_games i JOIN games g ON g.id = i.game_id " +
+        "WHERE i.source=? AND g.name = i.auto_name ORDER BY 1", r => r.GetString(0), source, source);
+
+    /// <summary>Spiel-Einträge für übernommene Zeit anlegen (Quelle = <paramref name="source"/>). Bestehende Spiele
+    /// bleiben, wie sie sind – nur ein vom Import angelegtes, nicht umbenanntes Spiel bekommt einen besseren Namen,
+    /// wenn <see cref="ImportedGame.NameKnown"/>. Gibt die Zahl der neu angelegten Spiele zurück.</summary>
+    public int AddImportedGames(string source, IEnumerable<ImportedGame> games) => InTransaction(() =>
+    {
+        int added = 0;
+        foreach (var g in games)
+        {
+            var row = GameByKey(g.Key);
+            if (row is null)
+            {
+                var created = GetOrCreateGame(g.Key, g.Name, source, g.Appid);
+                Execute("INSERT OR REPLACE INTO imported_games(game_id, source, auto_name) VALUES(?,?,?)", created.Id, source, g.Name);
+                added++;
+                continue;
+            }
+            if (!g.NameKnown || row.Name == g.Name)
+                continue;
+            // Nur, wenn der Name noch der vom Import ist: Umbenennungen des Nutzers bleiben
+            if (Execute("UPDATE imported_games SET auto_name=? WHERE game_id=? AND auto_name=?", g.Name, row.Id, row.Name) > 0)
+                Execute("UPDATE games SET name=? WHERE id=?", g.Name, row.Id);
+        }
+        return added;
+    });
+
+    /// <summary>Vom Import angelegte Spiele löschen, die nichts mehr tragen: keine übernommene Zeit, keine
+    /// Sitzungen, kein Status, keine Ziele, kein Preis, kein eigenes Bild, nicht ausgeschlossen, nicht umbenannt,
+    /// nicht zusammengeführt. Gibt die Zahl der gelöschten Spiele zurück.</summary>
+    public int RemoveUnusedImportedGames(string source) => InTransaction(() =>
+    {
+        var ids = All(
+            "SELECT g.id FROM imported_games i JOIN games g ON g.id = i.game_id WHERE i.source=? " +
+            "AND g.name = i.auto_name AND g.ignored=0 AND g.merged_into IS NULL AND g.icon_v IS NULL AND g.cover_v IS NULL " +
+            "AND NOT EXISTS (SELECT 1 FROM prior_time p WHERE p.key = g.key) " +
+            "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM game_exes x WHERE x.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM game_status st WHERE st.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM game_goals gg WHERE gg.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM games m WHERE m.merged_into = g.id)" + ExtraKeepConditions,
+            r => r.GetInt64(0), source);
+        foreach (var id in ids)
+            Execute("DELETE FROM games WHERE id=?", id);  // imported_games folgt per ON DELETE CASCADE
+        return ids.Count;
+    });
+
+    /// <summary>Weitere Daten, die ein vom Import angelegtes Spiel behalten (ab 2.2: Kaufpreis).</summary>
+    private const string ExtraKeepConditions = "";
+
+    /// <summary>{game_id: Quelle} der vom Import angelegten Spiele.</summary>
+    public Dictionary<long, string> ImportedGameSources() =>
+        All("SELECT game_id, source FROM imported_games", r => (r.GetInt64(0), r.GetString(1))).ToDictionary(x => x.Item1, x => x.Item2);
 
     public PriorInfo PriorInfo(string source) =>
         One("SELECT COUNT(*) AS n, MAX(imported) AS last FROM prior_time WHERE source=?",
