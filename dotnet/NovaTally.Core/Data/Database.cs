@@ -625,6 +625,14 @@ public sealed class Database : IDisposable
             r => (r.GetInt64(0), new GameStatusInfo(r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2))))
             .ToDictionary(x => x.Item1, x => x.Item2);
 
+    /// <summary>Laufende Spiele (nicht ausgeschlossen) mit Status: (game_id, Status, wann gesetzt, Beginn der ältesten
+    /// laufenden Sitzung) – für <see cref="GameStatuses.ApplyAuto"/>.</summary>
+    public List<(long GameId, string Status, long Changed, long SessionStart)> RunningWithStatus() => All(
+        "SELECT st.game_id, st.status, st.changed, MIN(s.start) FROM game_status st " +
+        "JOIN sessions s ON s.game_id = st.game_id AND s.open=1 JOIN games g ON g.id = st.game_id " +
+        "WHERE g.ignored=0 GROUP BY st.game_id, st.status, st.changed ORDER BY st.game_id",
+        r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3)));
+
     /// <summary>Status setzen (null: keiner). Das Datum gilt nur für „durchgespielt“.</summary>
     /// <exception cref="ArgumentException">Unbekannter Status.</exception>
     public void SetStatus(long gameId, string? status, string? finished, double now)

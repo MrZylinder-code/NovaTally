@@ -21,9 +21,12 @@ public static class GameStatuses
 
     public static bool IsValid(string? status) => status is not null && All.Contains(status);
 
-    /// <summary>Neuer Status, wenn ein Spiel gerade läuft – null: bleibt, wie er ist. Nur Backlog und Pausiert
-    /// werden zu „Spiele ich gerade“; Durchgespielt (z. B. nochmal reinschauen) und Abgebrochen bleiben.</summary>
-    public static string? AutoStatus(string? current) => current is Backlog or Paused ? Playing : null;
+    /// <summary>Neuer Status, wenn ein Spiel gestartet wurde – null: bleibt, wie er ist. Nur Backlog und Pausiert
+    /// werden zu „Spiele ich gerade“; Durchgespielt (z. B. nochmal reinschauen) und Abgebrochen bleiben. Und nur, wenn
+    /// der Status schon vor dem Start der Sitzung galt: Wer während des Spielens „Pausiert“ wählt (etwa, weil er nach
+    /// dieser Sitzung aufhört), behält ihn – erst der nächste Start macht daraus wieder „Spiele ich gerade“.</summary>
+    public static string? AutoStatus(string? current, long statusChanged, long sessionStart) =>
+        current is Backlog or Paused && statusChanged < sessionStart ? Playing : null;
 
     /// <summary>Datum „durchgespielt“ prüfen: JJJJ-MM-TT, gültig, nicht vor 2000 und nicht nach heute.</summary>
     public static bool ValidFinishedDate(string? value, DateOnly today) =>
@@ -39,10 +42,9 @@ public static class GameStatuses
         if (!Py.JsonTruthy(db.GetSettingJson(AutoSetting, JsonValue.Create(true))))
             return [];
         var changed = new List<long>();
-        var statuses = db.AllStatuses();
-        foreach (var gid in db.OpenSessions().Select(s => s.GameId).Distinct())
+        foreach (var (gid, status, statusChanged, sessionStart) in db.RunningWithStatus())
         {
-            if (statuses.TryGetValue(gid, out var st) && AutoStatus(st.Status) is { } next)
+            if (AutoStatus(status, statusChanged, sessionStart) is { } next)
             {
                 db.SetStatus(gid, next, null, now);
                 changed.Add(gid);

@@ -68,21 +68,24 @@ public sealed class StatusTests : IDisposable
     [Fact]
     public void Automatik_regel()
     {
-        Assert.Equal("playing", GameStatuses.AutoStatus("backlog"));
-        Assert.Equal("playing", GameStatuses.AutoStatus("paused"));
-        Assert.Null(GameStatuses.AutoStatus("playing"));
-        Assert.Null(GameStatuses.AutoStatus("finished"));
-        Assert.Null(GameStatuses.AutoStatus("dropped"));
-        Assert.Null(GameStatuses.AutoStatus(null));
+        Assert.Equal("playing", GameStatuses.AutoStatus("backlog", 100, 200));
+        Assert.Equal("playing", GameStatuses.AutoStatus("paused", 100, 200));
+        Assert.Null(GameStatuses.AutoStatus("playing", 100, 200));
+        Assert.Null(GameStatuses.AutoStatus("finished", 100, 200));
+        Assert.Null(GameStatuses.AutoStatus("dropped", 100, 200));
+        Assert.Null(GameStatuses.AutoStatus(null, 100, 200));
+        // während der Sitzung gesetzt: bleibt bis zum nächsten Start
+        Assert.Null(GameStatuses.AutoStatus("paused", 300, 200));
+        Assert.Null(GameStatuses.AutoStatus("backlog", 200, 200));
     }
 
     [Fact]
     public void Automatik_nur_fuer_laufende_spiele_und_abschaltbar()
     {
         long a = Game("steam:1", "A"), b = Game("steam:2", "B"), c = Game("steam:3", "C"), d = Game("steam:4", "D");
-        Db.SetStatus(a, GameStatuses.Backlog, null, Now);
-        Db.SetStatus(b, GameStatuses.Backlog, null, Now);     // läuft nicht
-        Db.SetStatus(c, GameStatuses.Finished, "2026-01-01", Now);
+        Db.SetStatus(a, GameStatuses.Backlog, null, Now - 3600);
+        Db.SetStatus(b, GameStatuses.Backlog, null, Now - 3600);     // läuft nicht
+        Db.SetStatus(c, GameStatuses.Finished, "2026-01-01", Now - 3600);
         Db.StartSession(a, Now - 300);
         Db.StartSession(c, Now - 300);
         Db.StartSession(d, Now - 300);                        // ohne Status: bleibt ohne
@@ -101,10 +104,24 @@ public sealed class StatusTests : IDisposable
     }
 
     [Fact]
+    public void Automatik_laesst_status_aus_der_laufenden_sitzung_stehen()
+    {
+        long a = Game("steam:1", "A");
+        long sid = Db.StartSession(a, Now - 600);
+        Db.SetStatus(a, GameStatuses.Paused, null, Now - 60);  // während des Spielens „Pausiert“ gewählt
+        Assert.Empty(GameStatuses.ApplyAuto(Db, Now));
+        Assert.Equal("paused", Db.GetStatus(a)!.Status);
+        Db.EndSession(sid, Now);
+        Db.StartSession(a, Now + 3600);                          // nächster Start
+        Assert.Equal([a], GameStatuses.ApplyAuto(Db, Now + 3700));
+        Assert.Equal("playing", Db.GetStatus(a)!.Status);
+    }
+
+    [Fact]
     public void Automatik_im_tray_tick_standard_an()
     {
         long a = Game("steam:1", "A");
-        Db.SetStatus(a, GameStatuses.Paused, null, Now);
+        Db.SetStatus(a, GameStatuses.Paused, null, Now - 3600);
         Db.StartSession(a, Now - 120);
         new TrayModel(Db, () => Now).Tick();
         Assert.Equal("playing", Db.GetStatus(a)!.Status);
@@ -214,7 +231,7 @@ public sealed class StatusTests : IDisposable
     {
         using var f = new ServerFixture();  // Demo: Hades II läuft
         long hades = f.Db.GameByKey(Demo.RunningGame)!.Id;
-        f.Db.SetStatus(hades, GameStatuses.Backlog, null, ServerFixture.Now);
+        f.Db.SetStatus(hades, GameStatuses.Backlog, null, ServerFixture.Now - 3 * 3600);  // vor dem Start gesetzt
         Assert.False(f.Req("/api/settings", new { status_auto = false }).Json!["status_auto"]!.GetValue<bool>());
         f.Req("/api/status");
         Assert.Equal("backlog", f.Db.GetStatus(hades)!.Status);
