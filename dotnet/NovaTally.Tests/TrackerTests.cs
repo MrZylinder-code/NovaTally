@@ -427,7 +427,13 @@ public sealed class TrackerTests : IDisposable
         while (Db.OpenSessions().Count == 0 && sw.Elapsed < TimeSpan.FromSeconds(15))
             Thread.Sleep(20);
         Assert.Single(Db.OpenSessions());
-        Volatile.Write(ref now, 1200);
+        // in Schritten unter der Standby-Schwelle (3 × Poll + 60 s) vorrücken: ein Tick des Threads zwischen zwei
+        // Schritten darf keine „Lücke“ sehen (sonst endet die Sitzung bei 1000)
+        for (int t = 1050; t <= 1200; t += 50)
+        {
+            Volatile.Write(ref now, t);
+            Thread.Sleep(30);
+        }
         tr.Stop();
         Assert.Empty(Db.OpenSessions());
         Assert.Equal([(1000L, 1200L)], Db.AllSessions().Select(s => (s.Start, s.End)));
