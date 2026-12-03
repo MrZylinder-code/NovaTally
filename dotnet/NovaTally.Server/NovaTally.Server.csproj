@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Lokaler Server (Kestrel, nur 127.0.0.1): dieselbe API und Oberfläche wie novatally/server.py.
+       Die Web-Dateien liegen nur einmal im Repo (novatally/web/) und werden eingebettet, nicht kopiert. -->
+  <PropertyGroup>
+    <RootNamespace>NovaTally.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovaTally.Core\NovaTally.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\novatally\web\index.html" Link="web\index.html" LogicalName="web/index.html" />
+    <EmbeddedResource Include="..\..\novatally\web\app.css" Link="web\app.css" LogicalName="web/app.css" />
+    <EmbeddedResource Include="..\..\novatally\web\app.js" Link="web\app.js" LogicalName="web/app.js" />
+    <EmbeddedResource Include="..\..\novatally\web\icon.ico" Link="web\icon.ico" LogicalName="web/icon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NovaTally.Tests" />
+  </ItemGroup>
+
+</Project>

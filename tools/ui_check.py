@@ -1,0 +1,271 @@
+"""Oberfläche im Browser prüfen: NovaTally 2.0 (C#) mit Demo-Daten in headless Chromium.
+
+Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port, öffnet Übersicht (mit Wochenrückblick),
+Spieleliste, Spielseite, Sitzungen und Einstellungen und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
+Konsole und jeden Fehler im Browser-Log (z. B. CSP-Verstöße, fehlgeschlagene Anfragen). Optional Screenshots.
+
+    python3 tools/ui_check.py [--out <ordner>] [--no-build] [--python]
+
+--python prüft stattdessen den Python-Server (NovaTally.pyw --demo --headless) – zum Vergleich.
+Braucht Chromium oder Chrome (CHROMIUM setzen, falls nicht im PATH). Nur Standardbibliothek; Exit-Code 1 bei Fehlern.
+"""
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from parity import CLI_DLL, build_cli, find_dotnet, free_port  # noqa: E402
+
+PAGES = [
+    # (Name, Hash, Element, das fertig geladen sein muss)
+    ("uebersicht", "#/uebersicht", ".kpis"),
+    ("wochenrueckblick", "#/uebersicht", "#weekly"),
+    ("spieleliste", "#/spiele", ".tile"),
+    ("spielseite", "#/spiele/{game}", ".back"),
+    ("sitzungen", "#/verlauf", ".sess-row"),
+    ("einstellungen", "#/einstellungen", "#set-weekly"),
+]
+
+
+def find_chromium():
+    # google-chrome zuerst: das Snap-Chromium (z. B. auf GitHub-Runnern) darf nicht in /tmp schreiben
+    for cand in (os.environ.get("CHROMIUM"), "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
+        if cand and shutil.which(cand):
+            return shutil.which(cand)
+    sys.exit("Chromium nicht gefunden (CHROMIUM setzen)")
+
+
+class Cdp:
+    """Minimaler Client für das Chrome DevTools Protocol (WebSocket ohne Zusatzpakete)."""
+
+    def __init__(self, port):
+        tabs = []
+        for _ in range(100):
+            try:
+                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2))
+                if any(t["type"] == "page" for t in tabs):
+                    break
+            except OSError:
+                pass
+            time.sleep(0.1)
+        ws_url = next(t for t in tabs if t["type"] == "page")["webSocketDebuggerUrl"]
+        path = ws_url.split(str(port), 1)[1]
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        self.buf = b""
+        while b"\r\n\r\n" not in self.buf:
+            self.buf += self.sock.recv(4096)
+        self.buf = self.buf.split(b"\r\n\r\n", 1)[1]
+        self.id = 0
+        self.problems = []
+
+    def _send(self, obj):
+        data = json.dumps(obj).encode()
+        mask = os.urandom(4)
+        n = len(data)
+        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else
+                                bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
+                                bytes([0x80 | 127]) + struct.pack(">Q", n))
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _exact(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(1 << 16)
+            if not chunk:
+                raise ConnectionError("Chromium hat die Verbindung beendet")
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def _recv(self):
+        _, b2 = self._exact(2)
+        n = b2 & 127
+        if n == 126:
+            n = struct.unpack(">H", self._exact(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", self._exact(8))[0]
+        return json.loads(self._exact(n))
+
+    def _event(self, m):
+        method, p = m.get("method"), m.get("params", {})
+        if method == "Runtime.exceptionThrown":
+            d = p["exceptionDetails"]
+            self.problems.append("JS-Fehler: " + (d.get("exception", {}).get("description") or d.get("text", "")))
+        elif method == "Runtime.consoleAPICalled" and p.get("type") in ("error", "assert"):
+            self.problems.append("Konsole: " + " ".join(str(a.get("value", a.get("description", ""))) for a in p["args"]))
+        elif method == "Log.entryAdded" and p["entry"].get("level") == "error":
+            e = p["entry"]
+            self.problems.append(f"Browser-Log ({e.get('source')}): {e.get('text')} {e.get('url', '')}".strip())
+
+    def call(self, method, **params):
+        self.id += 1
+        self._send({"id": self.id, "method": method, "params": params})
+        while True:
+            m = self._recv()
+            if "method" in m:
+                self._event(m)
+            elif m.get("id") == self.id:
+                if "error" in m:
+                    raise RuntimeError(f"{method}: {m['error']}")
+                return m.get("result", {})
+
+    def pump(self, seconds):
+        """Ereignisse eine Weile einsammeln (Fehler, die erst nach dem Laden auftreten)."""
+        end = time.time() + seconds
+        self.sock.settimeout(0.1)
+        try:
+            while time.time() < end:
+                try:
+                    m = self._recv()
+                except (socket.timeout, TimeoutError):
+                    continue
+                if "method" in m:
+                    self._event(m)
+        finally:
+            self.sock.settimeout(30)
+
+    def eval(self, expr):
+        r = self.call("Runtime.evaluate", expression=expr, awaitPromise=True, returnByValue=True)
+        if "exceptionDetails" in r:
+            raise RuntimeError(f"{expr}: {r['exceptionDetails'].get('text')}")
+        return r["result"].get("value")
+
+    def wait_for(self, selector, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.eval(f"!!document.querySelector({json.dumps(selector)})"):
+                return True
+            self.pump(0.1)
+        return False
+
+    def screenshot(self, path, selector=None):
+        params = {"format": "png"}
+        if selector:
+            rect = self.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                             " return {x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height}; })()")
+            params.update(clip=dict(rect, scale=1), captureBeyondViewport=True)
+        data = self.call("Page.captureScreenshot", **params)["data"]
+        Path(path).write_bytes(base64.b64decode(data))
+
+
+def start_app(python, port, tmp):
+    """NovaTally mit Demo-Daten starten (C# oder Python); wartet, bis /api/ping antwortet."""
+    env = dict(os.environ, TZ=os.environ.get("TZ", "Europe/Berlin"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
+               NOVATALLY_DATA=str(tmp / "daten"))  # eigener Datenordner: die echte Datenbank bleibt unberührt
+    if python:
+        cmd = [sys.executable, str(ROOT / "NovaTally.pyw"), "--demo", "--headless", "--port", str(port)]
+    else:
+        cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port)]
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-NovaTally": "1"})
+    for _ in range(150):
+        if proc.poll() is not None:
+            sys.exit("NovaTally ist beim Start beendet:\n" + proc.stderr.read().decode(errors="replace"))
+        try:
+            with urllib.request.urlopen(req, timeout=1) as r:
+                if json.load(r).get("app") == "NovaTally":
+                    return proc
+        except OSError:
+            time.sleep(0.1)
+    proc.kill()
+    sys.exit("NovaTally antwortet nicht")
+
+
+def api(port, path):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{path}", headers={"X-NovaTally": "1"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.load(r)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--out", help="Ordner für Screenshots")
+    p.add_argument("--no-build", action="store_true", help="CLI nicht neu bauen")
+    p.add_argument("--python", action="store_true", help="den Python-Server prüfen (Vergleich)")
+    opts = p.parse_args()
+    if not opts.python and (not opts.no_build or not CLI_DLL.exists()):
+        build_cli(find_dotnet())
+    out = Path(opts.out) if opts.out else None
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="novatally-ui-"))
+    app = chrome = cdp = None
+    try:
+        port = free_port()
+        app = start_app(opts.python, port, tmp)
+        game = api(port, "games")[0]["id"]
+        chrome = subprocess.Popen([find_chromium(), "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run",
+                                   "--disable-extensions", "--remote-debugging-port=0", "--window-size=1440,1000",
+                                   f"--user-data-dir={tmp / 'chromium'}", "about:blank"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        port_file = tmp / "chromium" / "DevToolsActivePort"
+        for _ in range(300):
+            if port_file.exists() and port_file.read_text().strip():
+                break
+            if chrome.poll() is not None:
+                sys.exit(f"Chromium ist beim Start beendet (Exit-Code {chrome.returncode}); CHROMIUM auf einen anderen Browser setzen")
+            time.sleep(0.1)
+        else:
+            sys.exit("Chromium meldet keinen DevTools-Port (CHROMIUM auf einen anderen Browser setzen)")
+        cdp = Cdp(int(port_file.read_text().split()[0]))
+        for domain in ("Runtime", "Page", "Log"):
+            cdp.call(f"{domain}.enable")
+        base = f"http://127.0.0.1:{port}/"
+        for name, hash_, ready in PAGES:
+            before = len(cdp.problems)
+            cdp.call("Page.navigate", url=base + hash_.format(game=game))
+            ok = cdp.wait_for(ready)
+            cdp.pump(1.0)  # Diagramme, Bilder, spätere Anfragen
+            error_card = cdp.eval("document.querySelector('.card.empty') ? document.querySelector('.card.empty').textContent : ''")
+            if not ok:
+                cdp.problems.append(f"{name}: {ready} erscheint nicht")
+            if "Konnte nicht geladen werden" in (error_card or ""):
+                cdp.problems.append(f"{name}: {error_card.strip()}")
+            title = cdp.eval("document.title")
+            new = cdp.problems[before:]
+            print(f"{'OK ' if not new else 'ROT'} {name:<18} {hash_.format(game=game):<16} {title}")
+            for msg in new:
+                print("     ", msg)
+            if out:
+                cdp.screenshot(out / f"{name}.png", "#weekly" if name == "wochenrueckblick" and ok else None)
+        # Wochenrückblick schließen: merkt sich die Woche (POST weekly/seen) und verschwindet
+        cdp.call("Page.navigate", url=base + "#/uebersicht")
+        if cdp.wait_for("#weekly-close"):
+            cdp.eval("document.querySelector('#weekly-close').click()")
+            cdp.pump(1.0)
+            gone = not cdp.eval("!!document.querySelector('#weekly')") and not api(port, "weekly")["due"]
+            print(f"{'OK ' if gone else 'ROT'} wochenrueckblick schließen")
+            if not gone:
+                cdp.problems.append("Wochenrückblick lässt sich nicht schließen")
+        cdp.pump(0.5)
+    finally:
+        for proc in (chrome, app):
+            if proc and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+    failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
+    print(f"\n{len(PAGES)} Ansichten, {len(failed)} Fehler")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

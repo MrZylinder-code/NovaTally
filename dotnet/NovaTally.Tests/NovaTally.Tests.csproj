@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NovaTally.Core\NovaTally.Core.csproj" />
+    <ProjectReference Include="..\NovaTally.Server\NovaTally.Server.csproj" />
   </ItemGroup>
 
   <ItemGroup>

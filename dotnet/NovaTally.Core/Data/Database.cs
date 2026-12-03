@@ -88,6 +88,13 @@ public sealed class Database : IDisposable
 
     public string Path { get; }
 
+    /// <summary>Uhr für Zeitstempel, die die Datenbank selbst setzt (<c>created</c>, Import) – wie <c>time.time()</c>.
+    /// Der Server (und die Parität) können sie auf eine feste Uhrzeit stellen.</summary>
+    public Func<double> Clock { get; set; } = SystemClock;
+
+    /// <summary>Unix-Zeit in Sekunden mit Bruchteil, wie Pythons <c>time.time()</c>.</summary>
+    public static double SystemClock() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
     /// <summary>Ältere Datenbanken um neue Spalten ergänzen.</summary>
     private void Migrate()
     {
@@ -321,7 +328,7 @@ public sealed class Database : IDisposable
 
     public void SetSetting(string key, JsonNode? value) =>
         Execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                key, value is null ? "null" : value.ToJsonString());
+                key, PyJson.Dumps(value));  // gleicher Text wie json.dumps in NovaTally 1.x
 
     public void SetSetting<T>(string key, T value) => SetSetting(key, JsonSerializer.SerializeToNode(value));
 
@@ -344,7 +351,7 @@ public sealed class Database : IDisposable
             }
             DefaultOnlyExe.TryGetValue((name ?? "").ToLowerInvariant(), out var onlyExe);
             long id = Insert("INSERT INTO games(key, name, source, appid, path, created, only_exe) VALUES(?,?,?,?,?,?,?)",
-                             key, name, source, appid, path, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), onlyExe);
+                             key, name, source, appid, path, (long)Math.Floor(Clock()), onlyExe);
             return Game(id)!;
         }
     }
@@ -645,7 +652,7 @@ public sealed class Database : IDisposable
     /// Die Quelle (Steam) zählt auch alles mit, was NovaTally seit der Installation erfasst hat.</summary>
     public PriorImportResult ImportPriorTimes(string source, IReadOnlyDictionary<string, long> secondsByKey, double? now = null)
     {
-        long stamp = (long)(now ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+        long stamp = (long)(now ?? Clock());
         var rows = new List<(string Key, long Seconds)>();
         int known = 0;
         lock (_gate)
