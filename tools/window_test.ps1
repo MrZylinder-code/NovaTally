@@ -72,8 +72,11 @@ try {
     $logFile = Join-Path $env:NOVATALLY_DATA "demo\novatally.log"
     $open = Get-TreeMemory $winPid
     Write-Host "Speicher mit offenem Fenster: $(Format-Memory $open)"
-    # Schliessen (X) versteckt nur; nach der Wartezeit gibt NovaTally WebView2 frei
-    if (-not (Get-Process -Id $winPid).CloseMainWindow()) { throw "Fenster liess sich nicht schliessen" }
+    # Schliessen wie mit dem X (SC_CLOSE) versteckt nur; nach der Wartezeit gibt NovaTally WebView2 frei.
+    # Nicht CloseMainWindow(): Ein WM_CLOSE von aussen meldet WinForms als TaskManagerClosing - NovaTally beendet sich.
+    Add-Type -Namespace NovaTallyTest -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);'
+    $hwnd = (Get-Process -Id $winPid).MainWindowHandle
+    if (-not [NovaTallyTest.Win]::PostMessage($hwnd, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero)) { throw "Fenster liess sich nicht schliessen" }
     $released = $null
     for ($i = 0; $i -lt 60 -and -not $released; $i++) {
       Start-Sleep -Seconds 1
