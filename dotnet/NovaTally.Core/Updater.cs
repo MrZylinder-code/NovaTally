@@ -40,7 +40,8 @@ public static partial class Updater
     public delegate string? Resolve(string url);
 
     // --------------------------------------------------------------------- Hilfen
-    [GeneratedRegex(@"^\s*v?([0-9]+(?:\.[0-9]+)*)")]
+    // \d wie in Python: alle Dezimalziffern (auch z. B. arabisch-indische), \s wie str.isspace (ohne ECMAScript-Modus)
+    [GeneratedRegex(@"^\s*v?(\d+(?:\.\d+)*)")]
     private static partial Regex VersionPattern();
 
     /// <summary><c>v1.2.3</c> → [1, 2, 3]; Unlesbares → [0].</summary>
@@ -48,7 +49,7 @@ public static partial class Updater
     {
         var m = VersionPattern().Match(text ?? "");
         return m.Success
-            ? m.Groups[1].Value.Split('.').Select(x => long.TryParse(x, out var v) ? v : long.MaxValue).ToList()
+            ? m.Groups[1].Value.Split('.').Select(x => Py.ParseInt(x) is { } v && v <= long.MaxValue ? (long)v : long.MaxValue).ToList()
             : [0];
     }
 
