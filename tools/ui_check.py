@@ -299,6 +299,40 @@ def main():
         cdp.pump(1.0)
         if api(port, f"game/{game}").get("weekly_limit") is not None:
             cdp.problems.append("Wochenlimit lässt sich nicht entfernen")
+        # Kaufpreis auf der Spielseite setzen („19,99“), Sortierung „€/Stunde“, Preis wieder entfernen (2.2)
+        before_price = api(port, f"game/{game}").get("price")
+        visit("preis", "#/spiele/{game}", "#price-save")
+        cdp.eval("(() => { document.querySelector('#price-input').value = '19,99';"
+                 " document.querySelector('#price-save').click(); })()")
+        cdp.pump(1.0)
+        g = api(port, f"game/{game}")
+        cdp.wait_for("#price-remove")
+        shown = cdp.eval("document.querySelector('#price-card .price-val .value').textContent")
+        good = g.get("price") == 19.99 and g.get("price_per_hour") is not None and "€" in (shown or "")
+        print(f"{'OK ' if good else 'ROT'} kaufpreis setzen ({g.get('price')} → {shown} pro Stunde)")
+        if not good:
+            cdp.problems.append(f"Kaufpreis: gespeichert {g.get('price')}, angezeigt {shown!r}")
+        elif out:
+            cdp.screenshot(out / "preis.png", "#price-card")
+        cdp.call("Page.navigate", url=base + "#/uebersicht")
+        cdp.wait_for(".kpis")
+        visit("preissortierung", "#/spiele", "#sort")
+        cdp.eval("document.querySelector('#sort button[data-v=\"price\"]').click()")
+        cdp.pump(0.5)
+        names = cdp.eval("[...document.querySelectorAll('.tile .name')].map(e => e.textContent)")
+        games_ = api(port, "games")
+        valued = sorted((g for g in games_ if g.get("price_per_hour") is not None), key=lambda g: g["price_per_hour"])
+        good = bool(valued) and names and names[0] == valued[0]["name"] and names[-1] in [g["name"] for g in games_ if g.get("price") is None]
+        print(f"{'OK ' if good else 'ROT'} sortierung €/stunde ({names[0] if names else '-'} zuerst)")
+        if not good:
+            cdp.problems.append(f"Sortierung €/Stunde: {names[:3]} … {names[-1:] if names else ''}")
+        elif out:
+            cdp.screenshot(out / "preissortierung.png")
+        cdp.eval("localStorage.removeItem('novatally.gamesSort'); state.gamesSort = 'time'")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/game/{game}/price", method="POST",
+                                     data=json.dumps({"price": before_price if before_price is not None else ""}).encode(),
+                                     headers={"X-NovaTally": "1", "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=10).close()
         # Statusfilter in der Spieleliste: „Durchgespielt“ zeigt genau die Spiele mit diesem Status
         visit("statusfilter", "#/spiele", "#status-filter")
         cdp.eval("(() => { const s = document.querySelector('#status-filter'); s.value = 'finished';"
@@ -361,7 +395,7 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES) + len(LATER_PAGES) + 4} Ansichten, {len(failed)} Fehler")
+    print(f"\n{len(PAGES) + len(LATER_PAGES) + 6} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 

@@ -354,6 +354,13 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .tile .last { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .tile .prior { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prior-card { display: flex; align-items: center; gap: 22px; }
+.tile .price-tag { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.price-row { display: flex; align-items: center; gap: 22px; }
+.price-row .price-val { flex: none; min-width: 110px; }
+.price-row .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.price-row .label { color: var(--muted); font-size: 12px; }
+.price-row .d { color: var(--text-2); font-size: 13px; }
+@media (max-width: 640px) { .price-row { flex-direction: column; align-items: flex-start; gap: 6px; } }
 .prior-card .prior-val { flex: none; }
 .prior-card .label { color: var(--muted); font-size: 12px; }
 .prior-card .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }

@@ -73,6 +73,11 @@ public sealed class Database : IDisposable
             source    TEXT NOT NULL,          -- angelegt beim Übernehmen der Spielzeit von: 'steam'
             auto_name TEXT NOT NULL           -- Name, den der Import gesetzt hat; anders als games.name: umbenannt
         );
+        CREATE TABLE IF NOT EXISTS game_prices (
+            game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            cents   INTEGER NOT NULL,         -- Kaufpreis in Cent (0: geschenkt/kostenlos)
+            changed INTEGER NOT NULL          -- wann gesetzt
+        );
         """;
 
     /// <summary>Name für ein Steam-Spiel, dessen Namen NovaTally nirgends findet (wird beim nächsten Import ersetzt).</summary>
@@ -148,7 +153,8 @@ public sealed class Database : IDisposable
     {
         const string merged = "SELECT id FROM games WHERE merged_into IS NOT NULL AND merged_into <> 0";
         if (Scalar($"SELECT (SELECT COUNT(*) FROM game_status WHERE game_id IN ({merged})) + " +
-                   $"(SELECT COUNT(*) FROM game_goals WHERE game_id IN ({merged}))") == 0)
+                   $"(SELECT COUNT(*) FROM game_goals WHERE game_id IN ({merged})) + " +
+                   $"(SELECT COUNT(*) FROM game_prices WHERE game_id IN ({merged}))") == 0)
             return;
         InTransaction(() =>
         {
@@ -162,6 +168,11 @@ public sealed class Database : IDisposable
                     "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
                     "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)");
             Execute($"DELETE FROM game_goals WHERE game_id IN ({merged})");
+            // Preis (2.2): wie beim Zusammenführen – der des Ziels, sonst der zuletzt gesetzte
+            Execute("INSERT INTO game_prices(game_id, cents, changed) " +
+                    "SELECT g.merged_into, p.cents, p.changed FROM game_prices p JOIN games g ON g.id = p.game_id " +
+                    "WHERE g.merged_into IS NOT NULL AND g.merged_into <> 0 ORDER BY p.changed DESC ON CONFLICT(game_id) DO NOTHING");
+            Execute($"DELETE FROM game_prices WHERE game_id IN ({merged})");
             return 0;
         });
     }
@@ -584,6 +595,10 @@ public sealed class Database : IDisposable
                         "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
                         "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)", targetId, sourceId);
                 Execute("DELETE FROM game_goals WHERE game_id=?", sourceId);
+                // Kaufpreis: der des Ziels; hat das Ziel keinen, der der Quelle
+                Execute("INSERT INTO game_prices(game_id, cents, changed) SELECT ?, cents, changed FROM game_prices " +
+                        "WHERE game_id=? ON CONFLICT(game_id) DO NOTHING", targetId, sourceId);
+                Execute("DELETE FROM game_prices WHERE game_id=?", sourceId);
                 UnionOverlapsCore(targetId);
                 // Was schon auf source zeigte, zeigt jetzt direkt auf target (keine Ketten)
                 Execute("UPDATE games SET merged_into=? WHERE merged_into=?", targetId, sourceId);
@@ -688,6 +703,29 @@ public sealed class Database : IDisposable
             Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) VALUES(?,?,?) " +
                     "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=excluded.weekly_limit, weekly_goal=excluded.weekly_goal",
                     gameId, weeklyLimit, weeklyGoal);
+    }
+
+    // -------------------------------------------------------------- Kaufpreis
+    /// <summary>Kaufpreis in Cent (null: nicht gesetzt).</summary>
+    public long? GetPrice(long gameId) =>
+        One("SELECT cents FROM game_prices WHERE game_id=?", r => (object)r.GetInt64(0), gameId) as long?;
+
+    /// <summary>{game_id: Cent} aller Spiele mit Kaufpreis.</summary>
+    public Dictionary<long, long> AllPrices() =>
+        All("SELECT game_id, cents FROM game_prices", r => (r.GetInt64(0), r.GetInt64(1))).ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Kaufpreis in Cent setzen (null: entfernen).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negativ.</exception>
+    public void SetPrice(long gameId, long? cents, double now)
+    {
+        if (cents is null)
+        {
+            Execute("DELETE FROM game_prices WHERE game_id=?", gameId);
+            return;
+        }
+        ArgumentOutOfRangeException.ThrowIfNegative(cents.Value);
+        Execute("INSERT INTO game_prices(game_id, cents, changed) VALUES(?,?,?) " +
+                "ON CONFLICT(game_id) DO UPDATE SET cents=excluded.cents, changed=excluded.changed", gameId, cents.Value, (long)now);
     }
 
     // --------------------------------------------------------------- sessions
@@ -878,7 +916,7 @@ public sealed class Database : IDisposable
     });
 
     /// <summary>Weitere Daten, die ein vom Import angelegtes Spiel behalten (ab 2.2: Kaufpreis).</summary>
-    private const string ExtraKeepConditions = "";
+    private const string ExtraKeepConditions = " AND NOT EXISTS (SELECT 1 FROM game_prices gp WHERE gp.game_id = g.id)";
 
     /// <summary>{game_id: Quelle} der vom Import angelegten Spiele.</summary>
     public Dictionary<long, string> ImportedGameSources() =>

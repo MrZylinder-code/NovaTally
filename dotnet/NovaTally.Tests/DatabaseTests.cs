@@ -32,7 +32,7 @@ public sealed class DatabaseTests : IDisposable
                       "cover_v", "merged_into"], cols);
         var tables = Db.All("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", r => r.GetString(0));
         // ab 2.1 nur ergänzt: neue Tabellen, die alten unverändert
-        Assert.Equal(["game_exes", "game_goals", "game_status", "games", "imported_games", "prior_time", "sessions", "settings"], tables);
+        Assert.Equal(["game_exes", "game_goals", "game_prices", "game_status", "games", "imported_games", "prior_time", "sessions", "settings"], tables);
     }
 
     // --------------------------------------------------------------- settings

@@ -41,7 +41,7 @@ public sealed class MigrationTests : IDisposable
         Assert.Equal(["id", "key", "name", "source", "appid", "path", "ignored", "created", "only_exe", "icon_v",
                       "cover_v", "merged_into"], cols);
         var tables = db.All("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", r => r.GetString(0));
-        Assert.Equal(["game_exes", "game_goals", "game_status", "games", "imported_games", "prior_time", "sessions", "settings"], tables);
+        Assert.Equal(["game_exes", "game_goals", "game_prices", "game_status", "games", "imported_games", "prior_time", "sessions", "settings"], tables);
         Assert.Empty(db.AllStatuses());  // ohne Einstellung: wie 2.0.0
 
         Assert.Equal("light", db.GetSetting("theme", ""));
@@ -156,10 +156,16 @@ public sealed class MigrationTests : IDisposable
     /// <summary>Weitere Daten von 2.2 vor dem Öffnen mit 2.1.1 (Teilschritte nach dem Steam-Import ergänzen hier).</summary>
     private static void V22Extras(Database db, long gameId)
     {
+        db.SetPrice(gameId, 999, 0);
+        db.SetPrice(db.GameByKey("folder:lol")!.Id, 2000, 0);  // 2.1.1 führt LoL gleich mit PoE zusammen
     }
 
     private static void V22ExtrasAfter(Database db, long gameId)
     {
+        Assert.Equal(999, db.GetPrice(gameId));
+        // 2.1.1 kennt Preise nicht und ließ ihn beim Zusammenführen an LoL hängen – beim Öffnen wandert er zum Ziel
+        Assert.Equal(2000, db.GetPrice(db.GameByKey("folder:poe")!.Id));
+        Assert.Null(db.GetPrice(db.GameByKey("folder:lol")!.Id));
     }
 
     [Fact]

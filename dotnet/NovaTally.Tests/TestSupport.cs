@@ -6,6 +6,10 @@ namespace NovaTally.Tests;
 /// <summary>Gemeinsame Hilfen: feste Zeitzone Europe/Berlin (unabhängig vom Rechner) und temporäre Datenbanken.</summary>
 public static class T
 {
+    /// <summary>JSON-Zahl als double – ganze Werte schreibt die API als ganze Zahl (wie Python).</summary>
+    public static double D(System.Text.Json.Nodes.JsonNode? n) =>
+        double.Parse(n!.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+
     public static readonly TimeZoneInfo BerlinZone = FindBerlin();
 
     public static readonly LocalTime Berlin = new(BerlinZone);

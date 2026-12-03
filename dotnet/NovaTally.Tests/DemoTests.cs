@@ -27,6 +27,8 @@ public sealed class DemoTests : IDisposable
         Assert.Equal(("Portal 2", "steam", "620", 0L), (portal.Name, portal.Source, portal.Appid, Db.GameSeconds(portal.Id)));
         Assert.Equal(1_450 * 60, Db.PriorDetail(portal.Id)!.Seconds);
         Assert.Equal(8, Db.AllStatuses().Count);
+        Assert.Equal(8, Db.AllPrices().Count);
+        Assert.Equal(999, Db.GetPrice(portal.Id));
         Assert.Equal(new GameStatusInfo("finished", "2025-07-05"), Db.GetStatus(Db.GameByKey("steam:1086940")!.Id));
         // Die lange Nacht über Mitternacht (Factorio, vor 9 Tagen 22:40 bis 2:45)
         var nacht = T.Ts(2026, 3, 3, 22, 40);

@@ -45,6 +45,13 @@ public static class Demo
         ("steam:526870", GameStatuses.Playing), ("steam:413150", GameStatuses.Backlog),
     ];
 
+    /// <summary>Kaufpreise in Cent (2.2, Kosten pro Stunde) – CS2 kostenlos, nicht jedes Spiel hat einen Preis.</summary>
+    public static readonly IReadOnlyList<(string Key, long Cents)> DemoPrices =
+    [
+        ("steam:1086940", 5999), ("steam:1245620", 5999), ("steam:730", 0), ("steam:1145350", 2999),
+        ("steam:427520", 3500), ("steam:413150", 1399), ("steam:367520", 1499), ("steam:620", 999),
+    ];
+
     /// <summary>Läuft in der Demo gerade („Jetzt im Spiel“).</summary>
     public const string RunningGame = "steam:1145350";
     public const int RunningMinutes = 47;
@@ -123,6 +130,9 @@ public static class Demo
         db.SetGoals(ids["steam:730"], 3 * 3600, null);
         db.SetGoals(ids["steam:1145350"], null, 2 * 3600);
         db.SetGoals(ids["steam:413150"], null, 2 * 3600);
+        // Kaufpreise (2.2)
+        foreach (var (key, cents) in DemoPrices)
+            db.SetPrice(db.GameByKey(key)!.Id, cents, t);
         return true;
     }
 

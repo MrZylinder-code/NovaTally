@@ -871,7 +871,24 @@ async function yearPosterBlob(y) {
 }
 
 /* ================================================================ Spiele */
-const SORTS = [['time', 'Spielzeit'], ['last', 'Zuletzt gespielt'], ['name', 'Name']];
+const SORTS = [['time', 'Spielzeit'], ['last', 'Zuletzt gespielt'], ['name', 'Name'], ['price', '€/Stunde']];
+/* Kosten pro Stunde (2.2): Kaufpreis geteilt durch die ganze Spielzeit (NovaTally + Steam von vorher) */
+const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+function fmtEuro(v) { return eur.format(v || 0); }
+function parseEuro(v) {
+  let t = String(v || '').replace(/[€\s]/g, '');
+  if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');  // 1.234,56 → 1234.56
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+function euroValue(v) { return v == null ? '' : String(Math.round(v * 100) / 100).replace('.', ','); }
+/* Sortierung „€/Stunde“: günstigster Wert zuerst, dann mit Preis unter 1 Stunde, ohne Preis ans Ende */
+function priceRank(g) { return g.price == null ? 2 : g.price_per_hour == null ? 1 : 0; }
+function priceTagHtml(g) {
+  if (g.price == null) return '';
+  const v = g.price === 0 ? 'kostenlos' : g.price_per_hour == null ? `${fmtEuro(g.price)} · unter 1 Std gespielt` : `${fmtEuro(g.price_per_hour)} pro Std`;
+  return `<div class="price-tag" title="Kaufpreis ${esc(fmtEuro(g.price))}">${esc(v)}</div>`;
+}
 /* Status pro Spiel (2.1) – ohne Status: keine Plakette */
 const STATUS = { playing: 'Spiele ich gerade', backlog: 'Backlog', paused: 'Pausiert', finished: 'Durchgespielt', dropped: 'Abgebrochen' };
 const STATUS_ORDER = ['playing', 'backlog', 'paused', 'finished', 'dropped'];
@@ -901,7 +918,9 @@ async function renderGames() {
       time: (a, b) => (b.seconds + (b.prior || 0)) - (a.seconds + (a.prior || 0)),  // mit Steam-Zeit von vorher
       last: (a, b) => (b.last || 0) - (a.last || 0),
       name: (a, b) => a.name.localeCompare(b.name, 'de'),
-    }[state.gamesSort];
+      price: (a, b) => priceRank(a) - priceRank(b) || (a.price_per_hour ?? a.price ?? 0) - (b.price_per_hour ?? b.price ?? 0)
+        || a.name.localeCompare(b.name, 'de'),
+    }[state.gamesSort] || ((a, b) => b.seconds - a.seconds);
     list.sort(cmp);
     grid.innerHTML = list.length ? list.map(g => `<a class="card tile" href="#/spiele/${g.id}">
         ${coverHtml(g)}${statusBadge(g.status)}
@@ -911,6 +930,7 @@ async function renderGames() {
           : `<div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
           <div class="last"><span class="swatch" style="background:${seriesColor(g.slot)}"></span>${esc(relDay(g.last))}</div></div>
           ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}`}
+          ${priceTagHtml(g)}
         </div></a>`).join('')
       : `<div class="card empty" style="grid-column:1/-1">${games.length ? 'Kein Spiel passt zu Suche und Filter.' : 'Noch keine Spiele erfasst. Starte ein Spiel – NovaTally erkennt es automatisch.'}</div>`;
     wireCovers(grid);
@@ -962,6 +982,7 @@ async function renderGame(id) {
     ${statusCardHtml(g)}
     ${gameGoalsHtml(g)}
     ${priorCardHtml(g)}
+    ${priceCardHtml(g)}
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
     <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt · <button class="btn small ghost" id="btn-add-session">Sitzung nachtragen</button></div></div>
@@ -1012,6 +1033,40 @@ async function renderGame(id) {
   wireCountCard(g);
   wireStatusCard(g);
   wireGameGoals(g);
+  wirePriceCard(g);
+}
+
+function priceCardHtml(g) {
+  let big, note;
+  const basis = `${fmtHours(g.price_seconds)}${g.prior ? ' (mit Steam-Zeit von vorher)' : ''}`;
+  if (g.price == null) { big = '–'; note = 'Trag ein, was du für das Spiel bezahlt hast – NovaTally rechnet aus, was dich eine Stunde Spielzeit kostet. 0 = geschenkt oder kostenlos.'; }
+  else if (g.price === 0) { big = fmtEuro(0); note = 'Geschenkt oder kostenlos – jede Stunde ist umsonst.'; }
+  else if (g.price_per_hour == null) { big = '–'; note = `Noch unter 1 Stunde gespielt – ein Wert pro Stunde wäre jetzt nicht aussagekräftig. Ab 1 Stunde steht er hier.`; }
+  else { big = fmtEuro(g.price_per_hour); note = `${esc(fmtEuro(g.price))} geteilt durch ${esc(basis)}. Je länger du spielst, desto günstiger wird jede Stunde.`; }
+  return `<div class="card" id="price-card"><div class="card-head"><h2>Kosten pro Stunde</h2><div class="meta">${g.price == null ? 'kein Kaufpreis eingetragen' : 'Kaufpreis ' + esc(fmtEuro(g.price))}</div></div>
+    <div class="price-row">
+      <div class="price-val"><div class="value">${esc(big)}</div><div class="label">${g.price_per_hour != null && g.price ? 'pro Stunde' : ''}</div></div>
+      <div class="d">${note}</div>
+    </div>
+    <div class="goal-inputs" style="margin-top:14px">
+      <label>Kaufpreis<span class="hours-in"><input class="input" id="price-input" inputmode="decimal" placeholder="z. B. 59,99" value="${esc(euroValue(g.price))}"> €</span></label>
+      <button class="btn" id="price-save">Speichern</button>
+      ${g.price != null ? '<button class="btn ghost" id="price-remove">Preis entfernen</button>' : ''}
+    </div></div>`;
+}
+function wirePriceCard(g) {
+  const btn = $('#price-save');
+  if (!btn) return;
+  const send = async (price, msg) => { if (await act(() => api(`game/${g.id}/price`, { price }), msg)) route(); };
+  btn.addEventListener('click', () => {
+    const v = parseEuro($('#price-input').value);
+    if (v === null) { if (g.price != null) send(null, 'Preis entfernt'); else toast('Bitte einen Preis eintragen, z. B. 59,99', true); return; }
+    if (!isFinite(v)) { toast('Bitte den Preis als Zahl angeben, z. B. 59,99', true); return; }
+    send(v, 'Preis gespeichert');
+  });
+  $('#price-input').addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
+  const rm = $('#price-remove');
+  if (rm) rm.addEventListener('click', () => send(null, 'Preis entfernt'));
 }
 
 function gameGoalsHtml(g) {

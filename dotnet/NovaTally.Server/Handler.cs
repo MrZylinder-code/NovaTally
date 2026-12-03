@@ -576,6 +576,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         m = GoalsRoute().Match(path);
         if (m.Success)
             return Json(PostGoals(Id(m.Groups[1].Value), body));
+        m = PriceRoute().Match(path);
+        if (m.Success)
+            return Json(PostPrice(Id(m.Groups[1].Value), body));
         m = CoverRemoveRoute().Match(path);
         if (m.Success)
         {
@@ -872,6 +875,33 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         return output;
     }
 
+    /// <summary>Kaufpreis: <c>{"price": 59.99}</c> in Euro (0 = geschenkt/kostenlos); null oder "" entfernt ihn.
+    /// Zusammengeführte Spiele setzen den Preis ihres Ziels.</summary>
+    private JsonObject PostPrice(long gid, PyDict body)
+    {
+        var game = Db.Resolve(gid) ?? throw new ApiError(404, "Spiel nicht gefunden");
+        if (!body.ContainsKey("price"))
+            throw new ApiError(400, "Preis fehlt");
+        var raw = body["price"];
+        long? cents = null;
+        if (raw is not (null or ""))
+        {
+            // nur Zahlen (kein Text, kein true/false), auf Cent gerundet
+            decimal? euro = raw switch
+            {
+                BigInteger b when b >= 0 && b <= Prices.MaxCents => (decimal)b,
+                double d when double.IsFinite(d) && d >= 0 && d <= Prices.MaxCents => (decimal)d,
+                _ => null,
+            };
+            long c = euro is decimal e ? (long)Math.Round(e * 100, MidpointRounding.AwayFromZero) : -1;
+            if (c < 0 || c > Prices.MaxCents)
+                throw new ApiError(400, "Preis: eine Zahl von 0 bis 10.000 € (leer = kein Preis)");
+            cents = c;
+        }
+        Db.SetPrice(game.Id, cents, ctx.Now());
+        return Ok(("id", game.Id), ("price", Prices.Euro(cents)));
+    }
+
     private Reply UpdateInstall()
     {
         if (ctx.Demo)
@@ -992,6 +1022,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^/api/game/([0-9]+)/goals\z")]
     private static partial Regex GoalsRoute();
+
+    [GeneratedRegex(@"^/api/game/([0-9]+)/price\z")]
+    private static partial Regex PriceRoute();
 
     [GeneratedRegex(@"^/api/game/([0-9]+)/status\z")]
     private static partial Regex StatusRoute();
