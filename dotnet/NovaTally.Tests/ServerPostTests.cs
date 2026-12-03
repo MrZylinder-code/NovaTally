@@ -16,6 +16,21 @@ public sealed class ServerPostTests : IDisposable
 
     private static string Err(ServerFixture.Response r) => r.Json!["error"]!.GetValue<string>();
 
+    /// <summary>Wartet, bis <paramref name="done"/> gilt (verzögerte Aktionen des Servers), höchstens 15 s –
+    /// feste Wartezeiten reichen auf langsamen CI-Rechnern nicht immer.</summary>
+    private static void WaitUntil(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(15);
+        while (!done() && DateTime.UtcNow < until)
+            Thread.Sleep(20);
+    }
+
+    private static int Count<T>(List<T> list)
+    {
+        lock (list)
+            return list.Count;
+    }
+
     [Fact]
     public void Post_aktionen()
     {
@@ -179,7 +194,7 @@ public sealed class ServerPostTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, _f.Req("/api/update/check").Status);
         var r = _f.Req("/api/update/install", new { });
         Assert.Equal((HttpStatusCode.OK, true), (r.Status, r.Json!["restarting"]!.GetValue<bool>()));
-        Thread.Sleep(1500);
+        WaitUntil(() => Count(calls) > 0);
         lock (calls)
             Assert.Equal(["neue.exe", "--updated"], Assert.Single(calls));
         Assert.True(_f.Req("/api/settings", new { update_auto = true }).Json!["update_auto"]!.GetValue<bool>());
@@ -201,7 +216,7 @@ public sealed class ServerPostTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, r.Status);
         Assert.True(r.Json!["installer"]!.GetValue<bool>());
         Assert.False(r.Json!["restarting"]!.GetValue<bool>());
-        Thread.Sleep(1900);
+        WaitUntil(() => Volatile.Read(ref quit) > 0);
         Assert.Equal(1, quit);
     }
 
@@ -228,7 +243,7 @@ public sealed class ServerPostTests : IDisposable
         _f.Ctx.CopyInfo = new Server.CopyInfo("D:\\Downloads\\NovaTally.exe", "C:\\Prog\\NovaTally.exe");
         Assert.Equal("C:\\Prog\\NovaTally.exe", _f.Req("/api/status").Json!["copy"]!["installed"]!.GetValue<string>());
         Assert.Equal(HttpStatusCode.OK, _f.Req("/api/copy/switch", new { }).Status);
-        Thread.Sleep(800);
+        WaitUntil(() => Count(calls) > 0);
         lock (calls)
             Assert.Equal(["C:\\Prog\\NovaTally.exe"], Assert.Single(calls));
     }
@@ -244,8 +259,8 @@ public sealed class ServerPostTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, _f.Req("/api/quit", new { }).Status);
         Assert.Equal(HttpStatusCode.OK, _f.Req("/api/window/show", new { }).Status);
         Assert.Equal(1, shown);  // sofort
-        Thread.Sleep(700);
-        Assert.Equal(1, quit);   // nach 0,3 s
+        WaitUntil(() => Volatile.Read(ref quit) > 0);
+        Assert.Equal(1, quit);   // verzögert (0,3 s)
     }
 
     [Fact]
