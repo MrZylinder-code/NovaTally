@@ -100,6 +100,7 @@ public sealed class Database : IDisposable
             Execute(Schema);
             Execute(SchemaV21);
             Migrate();
+            RepairMergedExtras();
         }
     }
 
@@ -126,6 +127,30 @@ public sealed class Database : IDisposable
             // Zusammengeführt: Die Sitzungen gehören jetzt diesem Spiel; der Eintrag bleibt nur, damit der
             // Tracker das Programm wiedererkennt und dem Ziel zuordnet.
             Execute("ALTER TABLE games ADD COLUMN merged_into INTEGER");
+    }
+
+    /// <summary>NovaTally 2.0 kennt Status und Ziele nicht und lässt sie beim Zusammenführen am alten Eintrag
+    /// hängen. Beim Öffnen wandern sie nach derselben Regel wie in <see cref="MergeGames"/> zum Ziel.</summary>
+    private void RepairMergedExtras()
+    {
+        const string merged = "SELECT id FROM games WHERE merged_into IS NOT NULL AND merged_into <> 0";
+        if (Scalar($"SELECT (SELECT COUNT(*) FROM game_status WHERE game_id IN ({merged})) + " +
+                   $"(SELECT COUNT(*) FROM game_goals WHERE game_id IN ({merged}))") == 0)
+            return;
+        InTransaction(() =>
+        {
+            Execute("INSERT INTO game_status(game_id, status, finished, changed) " +
+                    "SELECT g.merged_into, s.status, s.finished, s.changed FROM game_status s JOIN games g ON g.id = s.game_id " +
+                    "WHERE g.merged_into IS NOT NULL AND g.merged_into <> 0 ORDER BY s.changed DESC ON CONFLICT(game_id) DO NOTHING");
+            Execute($"DELETE FROM game_status WHERE game_id IN ({merged})");
+            Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) " +
+                    "SELECT g.merged_into, x.weekly_limit, x.weekly_goal FROM game_goals x JOIN games g ON g.id = x.game_id " +
+                    "WHERE g.merged_into IS NOT NULL AND g.merged_into <> 0 " +
+                    "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
+                    "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)");
+            Execute($"DELETE FROM game_goals WHERE game_id IN ({merged})");
+            return 0;
+        });
     }
 
     // ------------------------------------------------------------------ intern

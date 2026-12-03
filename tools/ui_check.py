@@ -1,4 +1,4 @@
-"""Oberfläche im Browser prüfen: NovaTally 2.0 (C#) mit Demo-Daten in headless Chromium.
+"""Oberfläche im Browser prüfen: NovaTally (C#) mit Demo-Daten in headless Chromium.
 
 Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port mit fester Uhrzeit (02.12.2026, damit der
 Jahresrückblick fällig ist), öffnet Übersicht (mit Wochen- und Jahresrückblick), Spieleliste, Spielseite, Sitzungen,

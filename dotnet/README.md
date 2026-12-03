@@ -9,7 +9,7 @@ Python-Namen in den Beschreibungen unten (`db.py`, `stats.py` …) verweisen auf
 
 | Projekt | Inhalt |
 |---|---|
-| `NovaTally.Core` | plattformneutral, unter Linux testbar: `Config` (Datenordner, `NOVATALLY_DATA`, Übernahme von „Spielzeit“), `Data/Database` (Schema, Migrationen, alle Funktionen von `db.py`), `Stats` (`stats.py`), `Backup` (`backup.py`), `Demo` (`demo.py`), `LocalTime` (lokale Zeit wie Pythons `datetime`), `PyPath` (`norm_path`), `Library/GameLibrary` (`library.py`: Steam, Steam-Spielzeit, Epic, GOG, Ubisoft, GGG, installierte Programme, Spieleordner; Registry und Laufwerke austauschbar), `Art`/`IconFetcher` (`art.py`: Cover, Symbole, eigenes PNG), `ExeIcon` (Programmsymbol, nur Windows), `Updater` (`updater.py`: Release prüfen, Prüfsumme, Ausweichweg), `Py`/`PyJson`/`PyOsPath` (Python-Verhalten: `int()`, `str()`, `round()`, `json.dumps`, `os.path`), `Tracking/Tracker` (`tracker.py`, Prozessquelle und Uhr austauschbar) und `WindowsProcessSource` (`QueryFullProcessImageName`), `Desktop/TrayText`/`TrayModel`/`TrayIconArt`/`WindowCloseLogic` (`tray.py`, `window.py`: Tooltip, Pausen-Erinnerung, Symbol, Schließen), `Desktop/RunKeyAutostart` (`autostart.py`), `FileLog` (`novatally.log`) |
+| `NovaTally.Core` | plattformneutral, unter Linux testbar: `Config` (Datenordner, `NOVATALLY_DATA`, Übernahme von „Spielzeit“), `Data/Database` (Schema, Migrationen, alle Funktionen von `db.py`), `Stats` (`stats.py`; ab 2.1 auch der Jahresrückblick in `StatsYearly.cs`), `GameStatuses` (Status pro Spiel, Automatik), `Goals` (Wochenlimits und -ziele, Tray-Hinweise), `Backup` (`backup.py`), `Demo` (`demo.py`), `LocalTime` (lokale Zeit wie Pythons `datetime`), `PyPath` (`norm_path`), `Library/GameLibrary` (`library.py`: Steam, Steam-Spielzeit, Epic, GOG, Ubisoft, GGG, installierte Programme, Spieleordner; Registry und Laufwerke austauschbar), `Art`/`IconFetcher` (`art.py`: Cover, Symbole, eigenes PNG), `ExeIcon` (Programmsymbol, nur Windows), `Updater` (`updater.py`: Release prüfen, Prüfsumme, Ausweichweg), `Py`/`PyJson`/`PyOsPath` (Python-Verhalten: `int()`, `str()`, `round()`, `json.dumps`, `os.path`), `Tracking/Tracker` (`tracker.py`, Prozessquelle und Uhr austauschbar) und `WindowsProcessSource` (`QueryFullProcessImageName`), `Desktop/TrayText`/`TrayModel`/`TrayIconArt`/`WindowCloseLogic` (`tray.py`, `window.py`: Tooltip, Pausen-Erinnerung, Symbol, Schließen), `Desktop/RunKeyAutostart` (`autostart.py`), `FileLog` (`novatally.log`) |
 | `NovaTally.Server` | der lokale Server (`server.py`): Kestrel nur auf 127.0.0.1, dieselben Routen, Statuscodes, Header und Fehlertexte; die Web-Oberfläche (`web/`) wird eingebettet. `ServerContext` mit Schnittstellen für Tracker, Prozesse, Autostart und Updates; `Instance` (Einzelinstanz, Fenster zeigen, beenden); `AppHost` (Startablauf wie `app.main`, Plattform und Tray/Fenster hinter `IAppPlatform`/`IAppShell`); `ReleaseUpdateService` (Update per Installer) |
 | `NovaTally.App` | `NovaTally.exe` für Windows (`net10.0-windows`, WinForms): dünne Hülle um `AppHost` – `TrayShell` (Tray-Symbol, Menü, Hinweise), `MainWindow` (WebView2), `WindowsPlatform` (Registry, Prozesse, Starten, Browser). Baut auch unter Linux, läuft nur unter Windows |
 | `NovaTally.Tests` | xUnit, läuft unter Linux und Windows. `Fixtures/schema-*.db`: Datenbanken der Schema-Stände v1.0/v1.4/v1.6/v1.7, erzeugt mit `Fixtures/make_fixtures.py` aus dem `db.py` der jeweiligen Version. `ServerFixture` startet einen echten Server auf einem freien Port |
@@ -92,7 +92,11 @@ Bewusste Abweichungen vom Python-Server (in der Praxis ohne Folgen):
 
 Wichtige Festlegungen:
 - **Gleiche Datenbank:** Tabellen, Spalten, Typen und Werte wie `novatally/db.py` (Zeitstempel ganze Unix-Sekunden,
-  Einstellungen als JSON). NovaTally 1.x liest eine von C# geänderte Datei ohne Weiteres.
+  Einstellungen als JSON). NovaTally 1.x liest eine von C# geänderte Datei ohne Weiteres. Ab 2.1 kommen nur neue
+  Tabellen dazu (`Database.SchemaV21`: `game_status`, `game_goals`) und neue Einstellungen (`yearly_review`,
+  `last_yearly_seen`, `status_auto`, `weekly_limit_total`, `limit_notify`, `limit_notified`); die alten Tabellen
+  bleiben unverändert, sodass 2.0 (und 1.x) die Datei weiter öffnet. Was 2.0 beim Zusammenführen an Status/Zielen
+  liegen lässt, holt 2.1 beim Öffnen zum Ziel.
 - **Gleiche Zahlen:** Die Auswertungen liefern `JsonObject`s mit denselben Schlüsseln (snake_case) wie Python. Gerechnet
   wird wie dort mit `double`, gerundet wie Pythons `round()` (halbe zur geraden Zahl). Lokale Zeit folgt CPython auch in
   den Sonderfällen der Zeitumstellung (nicht existierende Uhrzeit → Versatz vor der Umstellung, doppelte → die frühere).
@@ -117,6 +121,7 @@ Die CI (Job „.NET“ in `.github/workflows/tests.yml`) baut und testet unter L
 python3 tools/ui_check.py [--out <ordner>]    # C#-Server mit Demo-Daten in headless Chromium
 ```
 
-Öffnet Übersicht (mit Wochenrückblick), Spieleliste, Spielseite, Sitzungen und Einstellungen, schließt den
-Wochenrückblick und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der Konsole und jeden Fehler im Browser-Log
+Startet mit fester Uhrzeit (02.12.2026, `--now`), öffnet Übersicht (mit Wochen- und Jahreshinweis, Zielen und
+Limits), Spieleliste, Spielseite, Sitzungen und Einstellungen, setzt auf der Spielseite ein Wochenlimit, prüft den
+Statusfilter, schließt Wochenrückblick und Jahreshinweis, öffnet den Jahresrückblick, erzeugt daraus das PNG und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der Konsole und jeden Fehler im Browser-Log
 (z. B. CSP-Verstöße, fehlgeschlagene Anfragen). `--out` speichert Screenshots. Läuft in der CI unter Linux mit.

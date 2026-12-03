@@ -126,6 +126,27 @@ public sealed class StatusTests : IDisposable
         Assert.Single(Db.AllStatuses());
     }
 
+    /// <summary>NovaTally 2.0 führt zusammen, ohne die neuen Tabellen zu kennen: Status und Ziele bleiben am alten
+    /// Eintrag hängen. 2.1 holt sie beim nächsten Öffnen zum Ziel.</summary>
+    [Fact]
+    public void Nach_zusammenfuehren_in_2_0_wandern_status_und_ziele_zum_ziel()
+    {
+        long src = Game("steam:1", "Quelle"), dst = Game("steam:2", "Ziel"), other = Game("steam:3", "Andere");
+        Db.SetStatus(src, GameStatuses.Paused, null, Now);
+        Db.SetGoals(src, 3600, 7200);
+        Db.SetGoals(dst, null, 1800);
+        Db.SetStatus(other, GameStatuses.Backlog, null, Now);
+        Db.Execute("UPDATE games SET merged_into=? WHERE id=?", dst, src);  // so führt 2.0 zusammen
+        var db = _t.Reopen();
+        Assert.Equal(new GameStatusInfo("paused", null), db.GetStatus(dst));
+        Assert.Equal(new GameGoals(3600, 1800), db.GetGoals(dst));
+        Assert.Null(db.GetStatus(src));
+        Assert.Null(db.GetGoals(src));
+        Assert.Equal("backlog", db.GetStatus(other)!.Status);
+        _t.Reopen();  // zweites Öffnen ändert nichts
+        Assert.Equal(2, _t.Db.AllStatuses().Count);
+    }
+
     [Fact]
     public void Neue_tabelle_aendert_die_alten_nicht()
     {
