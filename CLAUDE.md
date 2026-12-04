@@ -2,7 +2,10 @@
 
 Ziele, Nicht-Ziele und Leitlinien stehen in `docs/GOAL.md` und `CONTRIBUTING.md`, der Release-Ablauf ebenfalls in `CONTRIBUTING.md`.
 
+Gibt es eine lokale `NAECHSTE-SESSION.md` (nicht im Git), sie zuerst lesen: Sie enthält Stand und offene Punkte.
+
 ## Regeln
+- AFK-Erkennung ist vom User zurückgestellt: nur auf ausdrücklichen Wunsch angehen. Nie in Spielprozesse eingreifen.
 - Mit dem User, in Commits, UI und Doku: Deutsch.
 - Änderungen nur per Pull Request, nie direkt auf `main` pushen. Das Repo ist öffentlich: keine Pfade, Adressen oder Daten aus dem Heimnetz einchecken.
 - Claude mergt seine PRs selbst (`gh pr merge <nr> --squash --admin`), sobald die CI grün ist und die Review-Befunde erledigt sind; die Pflicht-Freigabe im Regelsatz „main schützen“ wird dabei als Admin umgangen. Danach bei neuer Version das Tag setzen und pushen (Release-Ablauf in `CONTRIBUTING.md`).
