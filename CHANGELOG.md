@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.2.1
+
+Zwei kleine Korrekturen an den neuen Funktionen von 2.2.0.
+
+- **Kaufpreis „1.000“** wurde als 1 € gespeichert. Ein Punkt vor genau drei Ziffern gilt jetzt als Tausendertrenner
+  (1.000 → 1000 €); „59.99“ und „59,99“ bleiben 59,99 €.
+- **Zeiträume vergleichen:** Ein eigener Zeitraum ging verloren, wenn NovaTally kurz nicht erreichbar war (etwa beim
+  Neustart nach einem Update). Verworfen wird er jetzt nur noch, wenn NovaTally die Daten ablehnt.
+
 ## 2.2.0
 
 Zwei neue Funktionen und eine Korrektur beim Übernehmen der Steam-Spielzeit.

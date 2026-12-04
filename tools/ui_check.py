@@ -315,6 +315,13 @@ def main():
             cdp.problems.append(f"Kaufpreis: gespeichert {g.get('price')}, angezeigt {shown!r}")
         elif out:
             cdp.screenshot(out / "preis.png", "#price-card")
+        # Eingaben wie „1.000“ (Punkt als Tausendertrenner) und „59.99“ richtig lesen (2.2.1)
+        parsed = cdp.eval("['1.000', '1.299', '1.234,56', '59,99', '59.99', '12.5', '1.000.000', 'abc']"
+                          ".map(v => String(parseEuro(v))).join(' ')")
+        expected = "1000 1299 1234.56 59.99 59.99 12.5 1000000 NaN"
+        print(f"{'OK ' if parsed == expected else 'ROT'} preis-eingabe lesen ({parsed})")
+        if parsed != expected:
+            cdp.problems.append(f"parseEuro: {parsed!r}, erwartet {expected!r}")
         cdp.call("Page.navigate", url=base + "#/uebersicht")
         cdp.wait_for(".kpis")
         visit("preissortierung", "#/spiele", "#sort")
