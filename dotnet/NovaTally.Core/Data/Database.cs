@@ -918,10 +918,6 @@ public sealed class Database : IDisposable
     /// <summary>Weitere Daten, die ein vom Import angelegtes Spiel behalten (ab 2.2: Kaufpreis).</summary>
     private const string ExtraKeepConditions = " AND NOT EXISTS (SELECT 1 FROM game_prices gp WHERE gp.game_id = g.id)";
 
-    /// <summary>{game_id: Quelle} der vom Import angelegten Spiele.</summary>
-    public Dictionary<long, string> ImportedGameSources() =>
-        All("SELECT game_id, source FROM imported_games", r => (r.GetInt64(0), r.GetString(1))).ToDictionary(x => x.Item1, x => x.Item2);
-
     public PriorInfo PriorInfo(string source) =>
         One("SELECT COUNT(*) AS n, MAX(imported) AS last FROM prior_time WHERE source=?",
             r => new PriorInfo(r.GetInt64(0), r.IsDBNull(1) ? null : r.GetInt64(1)), source)!;

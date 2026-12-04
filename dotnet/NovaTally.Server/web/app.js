@@ -1340,7 +1340,16 @@ async function renderCompare() {
     r = { a: c.a.map(x => (x instanceof Date ? x : parseDay(x))), b: c.b.map(x => (x instanceof Date ? x : parseDay(x))), la: 'Zeitraum A', lb: 'Zeitraum B' };
   }
   const q = `a_from=${dayKey(r.a[0])}&a_to=${dayKey(r.a[1])}&b_from=${dayKey(r.b[0])}&b_to=${dayKey(r.b[1])}`;
-  const c = await api('compare?' + q);
+  let c;
+  try {
+    c = await api('compare?' + q);
+  } catch (e) {
+    if (kind !== 'custom' || !state.cmpCustom) throw e;
+    // gespeicherter eigener Zeitraum ungültig: verwerfen, sonst bliebe die Ansicht dauerhaft kaputt
+    state.cmpCustom = null; save('cmpCustom', 'null');
+    if (isCurrent(key)) { toast(e.message, true); renderCompare(); }
+    return;
+  }
   if (!isCurrent(key)) return;
   const A = c.a, B = c.b;
   const kpi = (label, a, b, diff, pct, fmt) => `<div class="card cmp-kpi"><div class="label">${label}</div>
@@ -1360,8 +1369,8 @@ async function renderCompare() {
       <div class="cmp-range"><span class="swatch" style="background:var(--accent)"></span><b>${esc(r.la)}</b> ${esc(fmtRange(A.from, A.to))} <span class="muted">(${A.days} ${A.days === 1 ? 'Tag' : 'Tage'})</span></div>
       <div class="cmp-range"><span class="swatch" style="background:var(--s-other)"></span><b>${esc(r.lb)}</b> ${esc(fmtRange(B.from, B.to))} <span class="muted">(${B.days} ${B.days === 1 ? 'Tag' : 'Tage'})</span></div>
       ${kind === 'custom' ? `<div class="cmp-custom">
-        <label>A von<input class="input" type="date" id="cmp-a-from" value="${A.from}" min="2000-01-01"></label><label>bis<input class="input" type="date" id="cmp-a-to" value="${A.to}" min="2000-01-01"></label>
-        <label>B von<input class="input" type="date" id="cmp-b-from" value="${B.from}" min="2000-01-01"></label><label>bis<input class="input" type="date" id="cmp-b-to" value="${B.to}" min="2000-01-01"></label>
+        <label>A von<input class="input" type="date" id="cmp-a-from" value="${A.from}" min="2000-01-01" max="2100-12-31"></label><label>bis<input class="input" type="date" id="cmp-a-to" value="${A.to}" min="2000-01-01" max="2100-12-31"></label>
+        <label>B von<input class="input" type="date" id="cmp-b-from" value="${B.from}" min="2000-01-01" max="2100-12-31"></label><label>bis<input class="input" type="date" id="cmp-b-to" value="${B.to}" min="2000-01-01" max="2100-12-31"></label>
         <button class="btn" id="cmp-go">Vergleichen</button></div>` : ''}
     </div>
     <div class="cmp-kpis">
@@ -1390,6 +1399,7 @@ async function renderCompare() {
     const v = id => $(id).value;
     const vals = ['#cmp-a-from', '#cmp-a-to', '#cmp-b-from', '#cmp-b-to'].map(v);
     if (vals.some(x => !/^\d{4}-\d{2}-\d{2}$/.test(x))) { toast('Bitte alle vier Daten angeben.', true); return; }
+    if (vals.some(x => x < '2000-01-01' || x > '2100-12-31')) { toast('Bitte Daten zwischen 2000 und 2100 wählen.', true); return; }
     if (vals[1] < vals[0] || vals[3] < vals[2]) { toast('Ein Zeitraum endet vor seinem Beginn.', true); return; }
     state.cmpCustom = { a: [vals[0], vals[1]], b: [vals[2], vals[3]] };
     save('cmpCustom', JSON.stringify(state.cmpCustom));

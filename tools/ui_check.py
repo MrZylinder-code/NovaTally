@@ -363,6 +363,16 @@ def main():
             cdp.problems.append(f"Vergleich eigene Daten: {rows} Zeilen, erwartet {len(want['games'])}, {txt.strip()[:120]!r}")
         elif out:
             cdp.screenshot(out / "vergleich-eigene.png")
+        # Ein ungültiger gespeicherter Zeitraum (Server: 400) darf die Ansicht nicht dauerhaft blockieren
+        mark = len(cdp.problems)
+        cdp.eval("state.cmpCustom = {a: ['1999-01-01', '1999-01-31'], b: ['2026-11-01', '2026-11-30']}; renderCompare()")
+        cdp.pump(1.5)
+        # die absichtliche Antwort 400 meldet der Browser als Fehler – nur diese übergehen
+        cdp.problems[mark:] = [m for m in cdp.problems[mark:] if not ("compare" in m and "400" in m)]
+        good = cdp.eval("!!document.querySelector('#cmp-kind') && !!document.querySelector('#cmp-go')")
+        print(f"{'OK ' if good else 'ROT'} vergleich ungültiger gespeicherter zeitraum")
+        if not good:
+            cdp.problems.append("Vergleich: ungültiger gespeicherter Zeitraum blockiert die Ansicht")
         cdp.eval("localStorage.removeItem('novatally.cmpKind'); localStorage.removeItem('novatally.cmpCustom'); state.cmpKind = 'week'")
         # Statusfilter in der Spieleliste: „Durchgespielt“ zeigt genau die Spiele mit diesem Status
         visit("statusfilter", "#/spiele", "#status-filter")
@@ -426,6 +436,8 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
+    for msg in failed:
+        print("Fehler:", msg)
     print(f"\n{len(PAGES) + len(LATER_PAGES) + 8} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
