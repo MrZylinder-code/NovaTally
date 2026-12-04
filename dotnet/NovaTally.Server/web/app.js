@@ -38,7 +38,11 @@ async function api(path, body) {
   const res = await fetch('/api/' + path, opts);
   const isJson = (res.headers.get('Content-Type') || '').includes('json');
   const data = isJson ? await res.json() : await res.text();
-  if (!res.ok) throw new Error((data && data.error) || ('Fehler ' + res.status));
+  if (!res.ok) {
+    const err = new Error((data && data.error) || ('Fehler ' + res.status));
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -883,6 +887,7 @@ function parseEuro(v) {
   let t = String(v || '').replace(/[€\s]/g, '');
   if (!t) return null;
   if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');  // 1.234,56 → 1234.56
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');  // 1.000 → 1000 (Punkt als Tausendertrenner)
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
 }
 function euroValue(v) { return v == null ? '' : String(Math.round(v * 100) / 100).replace('.', ','); }
@@ -1344,8 +1349,8 @@ async function renderCompare() {
   try {
     c = await api('compare?' + q);
   } catch (e) {
-    if (kind !== 'custom' || !state.cmpCustom) throw e;
-    // gespeicherter eigener Zeitraum ungültig: verwerfen, sonst bliebe die Ansicht dauerhaft kaputt
+    if (kind !== 'custom' || !state.cmpCustom || e.status !== 400) throw e;
+    // gespeicherter eigener Zeitraum vom Server abgelehnt: verwerfen, sonst bliebe die Ansicht dauerhaft kaputt
     state.cmpCustom = null; save('cmpCustom', 'null');
     if (isCurrent(key)) { toast(e.message, true); renderCompare(); }
     return;

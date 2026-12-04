@@ -179,6 +179,27 @@ public sealed class SteamImportTests : IDisposable
     }
 
     [Fact]
+    public void Entfernen_behaelt_preis_umbenennung_ausschluss_bild_und_zusammenfuehrung()
+    {
+        Playtimes(("11", 60), ("12", 60), ("13", 60), ("14", 60), ("15", 60), ("16", 60), ("18", 60));
+        Import();
+        long Id(string appid) => Db.GameByKey("steam:" + appid)!.Id;
+        Db.SetPrice(Id("11"), 999, ServerFixture.Now);
+        Db.RenameGame(Id("12"), "Mein Name");
+        Db.SetIgnored(Id("13"), true);
+        Db.SetArtVersion(Id("14"), "cover_v", 1);
+        Db.MergeGames(Id("15"), Id("16"));  // 15: Quelle, 16: Ziel
+        long empty = Id("18");
+        var rm = _f.Req("/api/steam/import/remove", new { }).Json!;
+        Assert.Equal(1, rm["games_removed"]!.GetValue<int>());
+        Assert.Null(Db.Game(empty));
+        foreach (var kept in new[] { "11", "12", "13", "14", "15", "16" })
+            Assert.NotNull(Db.GameByKey("steam:" + kept));
+        Assert.Equal("Mein Name", Db.GameByKey("steam:12")!.Name);
+        Assert.Equal(999, Db.GetPrice(Id("11")));
+    }
+
+    [Fact]
     public void Spaeter_installiert_bekommt_ordner_und_bleibt_dasselbe_spiel()
     {
         Playtimes(("620", 90));
