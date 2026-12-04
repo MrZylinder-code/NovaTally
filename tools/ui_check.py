@@ -2,7 +2,7 @@
 
 Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port mit fester Uhrzeit (02.12.2026, damit der
 Jahresrückblick fällig ist), öffnet Übersicht (mit Wochen- und Jahresrückblick), Spieleliste, Spielseite, Sitzungen,
-Einstellungen und den Jahresrückblick (samt PNG-Export) und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
+Einstellungen, den Zeitraumvergleich und den Jahresrückblick (samt PNG-Export) und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
 Konsole und jeden Fehler im Browser-Log (z. B. CSP-Verstöße, fehlgeschlagene Anfragen). Optional Screenshots.
 
     python3 tools/ui_check.py [--out <ordner>] [--no-build]
@@ -56,6 +56,7 @@ PAGES = [
     ("spielseite", "#/spiele/{game}", "#goals-game"),
     ("sitzungen", "#/verlauf", ".sess-row"),
     ("einstellungen", "#/einstellungen", "#set-limit-notify"),
+    ("vergleich", "#/vergleich", "#chart-compare svg"),
 ]
 
 # Erst nach dem Schließen der Hinweise: Der Jahresrückblick merkt sich beim Ansehen das Jahr
@@ -333,6 +334,36 @@ def main():
                                      data=json.dumps({"price": before_price if before_price is not None else ""}).encode(),
                                      headers={"X-NovaTally": "1", "Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=10).close()
+        # Zeiträume vergleichen (2.2): Voreinstellung „Monat“, dann eigene Daten
+        visit("vergleich-monat", "#/verlauf", ".sess-row")
+        cdp.eval("document.querySelector('a[href=\"#/vergleich\"]').click()")
+        cdp.wait_for("#cmp-kind")
+        cdp.eval("document.querySelector('#cmp-kind button[data-v=\"month\"]').click()")
+        cdp.pump(1.0)
+        txt = cdp.eval("document.querySelector('.cmp-ranges') ? document.querySelector('.cmp-ranges').textContent : ''") or ""
+        good = "Dieser Monat" in txt and "Letzter Monat" in txt and cdp.eval("!!document.querySelector('#chart-compare svg')")
+        print(f"{'OK ' if good else 'ROT'} vergleich monat")
+        if not good:
+            cdp.problems.append(f"Vergleich Monat: {txt.strip()[:120]!r}")
+        elif out:
+            cdp.screenshot(out / "vergleich-monat.png")
+        cdp.eval("document.querySelector('#cmp-kind button[data-v=\"custom\"]').click()")
+        cdp.wait_for("#cmp-go")
+        cdp.eval("(() => { const set = (id, v) => { document.querySelector(id).value = v; };"
+                 " set('#cmp-a-from', '2026-11-01'); set('#cmp-a-to', '2026-11-30');"
+                 " set('#cmp-b-from', '2025-11-01'); set('#cmp-b-to', '2025-11-30');"
+                 " document.querySelector('#cmp-go').click(); })()")
+        cdp.pump(1.0)
+        want = api(port, "compare?a_from=2026-11-01&a_to=2026-11-30&b_from=2025-11-01&b_to=2025-11-30")
+        txt = cdp.eval("document.querySelector('.cmp-ranges') ? document.querySelector('.cmp-ranges').textContent : ''") or ""
+        rows = cdp.eval("document.querySelectorAll('.cmp-table tbody tr').length")
+        good = "Zeitraum A" in txt and "30 Tage" in txt and rows == len(want["games"]) and rows > 0
+        print(f"{'OK ' if good else 'ROT'} vergleich eigene daten ({rows} Spiele)")
+        if not good:
+            cdp.problems.append(f"Vergleich eigene Daten: {rows} Zeilen, erwartet {len(want['games'])}, {txt.strip()[:120]!r}")
+        elif out:
+            cdp.screenshot(out / "vergleich-eigene.png")
+        cdp.eval("localStorage.removeItem('novatally.cmpKind'); localStorage.removeItem('novatally.cmpCustom'); state.cmpKind = 'week'")
         # Statusfilter in der Spieleliste: „Durchgespielt“ zeigt genau die Spiele mit diesem Status
         visit("statusfilter", "#/spiele", "#status-filter")
         cdp.eval("(() => { const s = document.querySelector('#status-filter'); s.value = 'finished';"
@@ -395,7 +426,7 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES) + len(LATER_PAGES) + 6} Ansichten, {len(failed)} Fehler")
+    print(f"\n{len(PAGES) + len(LATER_PAGES) + 8} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 

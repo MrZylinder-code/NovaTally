@@ -296,6 +296,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         }
         if (path == "/api/yearly")
             return Json(Yearly(query.GetValueOrDefault("year")?[0], now));
+        if (path == "/api/compare")
+            return Json(CompareRanges(query, now));
         var m = GameRoute().Match(path);
         if (m.Success)
             return Json(Stats.GameDetail(Db, Id(m.Groups[1].Value), now, ctx.Tz) ?? throw new ApiError(404, "Spiel nicht gefunden"));
@@ -345,6 +347,24 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         review["window"] = Stats.YearlyWindow(today);
         review["years"] = new JsonArray(years.Select(y => (JsonNode?)y).ToArray());
         return review;
+    }
+
+    /// <summary>Zwei Zeiträume: <c>?a_from=JJJJ-MM-TT&amp;a_to=…&amp;b_from=…&amp;b_to=…</c> (je einschließlich).</summary>
+    private JsonObject CompareRanges(Dictionary<string, List<string>> query, double now)
+    {
+        DateOnly Day(string key)
+        {
+            var raw = query.GetValueOrDefault(key);
+            if (raw is not [var v] || !DayPattern().IsMatch(v) ||
+                !DateOnly.TryParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ||
+                d.Year < 2000 || d.Year > 2100)
+                throw new ApiError(400, "Zeiträume als Datum (JJJJ-MM-TT) erwartet: a_from, a_to, b_from, b_to");
+            return d;
+        }
+        DateOnly aFrom = Day("a_from"), aTo = Day("a_to"), bFrom = Day("b_from"), bTo = Day("b_to");
+        if (aTo < aFrom || bTo < bFrom)
+            throw new ApiError(400, "Ein Zeitraum endet vor seinem Beginn");
+        return Stats.Compare(Db, aFrom, aTo, bFrom, bTo, now, ctx.Tz);
     }
 
     private static JsonObject PublicUpdate(JsonObject info)
@@ -1043,6 +1063,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}\z")]
     private static partial Regex WeekPattern();
+
+    [GeneratedRegex(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z")]
+    private static partial Regex DayPattern();
 
     [GeneratedRegex(@"^[0-9]{4}\z")]
     private static partial Regex YearPattern();

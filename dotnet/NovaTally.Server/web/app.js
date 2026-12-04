@@ -18,6 +18,8 @@ const state = {
   pageTimer: null,     // periodische Aktualisierung der aktuellen Ansicht
   route: '',
   serverOffset: 0,     // Serverzeit - Browserzeit (Sekunden)
+  cmpKind: load('cmpKind', 'week'),
+  cmpCustom: (() => { try { const c = JSON.parse(load('cmpCustom', 'null')); return c && Array.isArray(c.a) && Array.isArray(c.b) ? c : null; } catch (e) { return null; } })(),
 };
 
 function load(key, fallback) {
@@ -454,6 +456,7 @@ const routes = {
   verlauf: renderHistory,
   einstellungen: renderSettings,
   jahr: renderYear,
+  vergleich: renderCompare,
 };
 async function route() {
   const [page, arg] = (location.hash.replace(/^#\/?/, '') || 'uebersicht').split('/');
@@ -462,7 +465,8 @@ async function route() {
   clearInterval(state.pageTimer);
   state.pageTimer = null;
   tip.hide();
-  for (const a of $$('.nav a')) a.classList.toggle('active', a.dataset.route === (routes[page] ? page : 'uebersicht'));
+  const navPage = { jahr: 'verlauf', vergleich: 'verlauf' }[page] || (routes[page] ? page : 'uebersicht');
+  for (const a of $$('.nav a')) a.classList.toggle('active', a.dataset.route === navPage);
   const key = location.hash;
   state.route = key;
   try {
@@ -1253,7 +1257,7 @@ async function renderHistory() {
   }
   main.innerHTML = `<div class="page">
     <div class="page-head"><div><h1>Verlauf</h1><div class="sub">Alle Sitzungen nach Tagen</div></div>
-      <a class="btn small ghost" href="#/jahr">Jahresrückblick</a></div>
+      <div class="row-btns"><a class="btn small ghost" href="#/vergleich">Zeiträume vergleichen</a><a class="btn small ghost" href="#/jahr">Jahresrückblick</a></div></div>
     ${groups.length ? groups.map(g => `<div class="card day-group">
       <div class="day-head"><h3>${esc(fmtDay(parseDay(g.key), true))}</h3><div class="sum">${esc(fmtDur(g.sum))}</div></div>
       ${g.items.map(s => `<a class="sess-row" href="#/spiele/${s.game.id}">
@@ -1271,6 +1275,126 @@ async function renderHistory() {
   wireEdits(main);
   const more = $('#more');
   if (more) more.addEventListener('click', () => { state.historyLimit += 300; renderHistory(); });
+}
+
+/* ================================================================ Zeiträume vergleichen (2.2) */
+/* Voreinstellungen vergleichen den laufenden Zeitraum bis heute mit dem gleich langen Stück des vorigen
+   (z. B. Mo–Mi dieser Woche gegen Mo–Mi letzter Woche) – sonst wäre ein halber Monat immer „weniger“. */
+const CMP_PRESETS = [['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr'], ['custom', 'Eigene Daten']];
+function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+function clampDay(y, m, d) { return new Date(y, m, Math.min(d, new Date(y, m + 1, 0).getDate())); }
+function comparePreset(kind, today) {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (kind === 'week') {
+    const mon = addDays(t, -((t.getDay() + 6) % 7));
+    return { a: [mon, t], b: [addDays(mon, -7), addDays(t, -7)], la: 'Diese Woche', lb: 'Letzte Woche' };
+  }
+  if (kind === 'month') {
+    const prevFirst = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+    return { a: [new Date(t.getFullYear(), t.getMonth(), 1), t], b: [prevFirst, clampDay(prevFirst.getFullYear(), prevFirst.getMonth(), t.getDate())],
+      la: 'Dieser Monat', lb: 'Letzter Monat' };
+  }
+  return { a: [new Date(t.getFullYear(), 0, 1), t], b: [new Date(t.getFullYear() - 1, 0, 1), clampDay(t.getFullYear() - 1, t.getMonth(), t.getDate())],
+    la: 'Dieses Jahr', lb: 'Letztes Jahr' };
+}
+function fmtRange(from, to) {
+  const f = parseDay(from), t = parseDay(to);
+  if (from === to) return fmtDay(f, true);
+  return `${fmtDay(f, f.getFullYear() !== t.getFullYear())} – ${fmtDay(t, true)}`;
+}
+function diffHtml(diff, pct, fmt) {
+  if (!diff) return '<span class="cmp-diff same">± 0</span>';
+  const up = diff > 0;
+  return `<span class="cmp-diff ${up ? 'up' : 'down'}">${up ? '▲ +' : '▼ −'}${esc(fmt(Math.abs(diff)))}${pct != null ? ` (${up ? '+' : '−'}${nf1.format(Math.abs(pct))} %)` : ''}</span>`;
+}
+function compareChart(el, games) {
+  const W = Math.max(320, el.clientWidth), row = 34, top = 6, labelW = Math.min(200, Math.round(W * 0.3)), right = 70;
+  const H = top + games.length * row + 4;
+  const max = Math.max(1, ...games.map(g => Math.max(g.a, g.b)));
+  const bw = Math.max(40, W - labelW - right);
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spielzeit je Spiel in beiden Zeiträumen">`;
+  games.forEach((g, i) => {
+    const y = top + i * row;
+    const wa = Math.max(g.a ? 2 : 0, g.a / max * bw), wb = Math.max(g.b ? 2 : 0, g.b / max * bw);
+    const name = g.name.length > 28 ? g.name.slice(0, 27) + '…' : g.name;
+    svg += `<g class="cmp-row" data-i="${i}"><rect class="hit" x="0" y="${y}" width="${W}" height="${row}" fill="transparent"/>
+      <text x="${labelW - 10}" y="${y + row / 2 + 4}" text-anchor="end" class="axis">${esc(name)}</text>
+      <rect x="${labelW}" y="${y + 5}" width="${wa}" height="11" rx="3" fill="var(--accent)"/>
+      <rect x="${labelW}" y="${y + 18}" width="${wb}" height="11" rx="3" fill="var(--s-other)"/>
+      ${g.a ? `<text x="${labelW + wa + 6}" y="${y + 14}" class="axis">${esc(fmtHours(g.a))}</text>` : ''}
+      ${g.b ? `<text x="${labelW + wb + 6}" y="${y + 27}" class="axis">${esc(fmtHours(g.b))}</text>` : ''}</g>`;
+  });
+  el.innerHTML = svg + '</svg>';
+  $$('.cmp-row', el).forEach(r => bindTip(r, () => {
+    const g = games[+r.dataset.i];
+    return `<div class="tt-title">${esc(g.name)}</div>${ttRow('var(--accent)', 'Zeitraum A', fmtDur(g.a))}${ttRow('var(--s-other)', 'Zeitraum B', fmtDur(g.b))}`;
+  }));
+}
+async function renderCompare() {
+  const key = location.hash;
+  const kind = CMP_PRESETS.some(([v]) => v === state.cmpKind) ? state.cmpKind : 'week';
+  const today = new Date(nowSec() * 1000);
+  let r = kind === 'custom' ? null : comparePreset(kind, today);
+  if (!r) {
+    const c = state.cmpCustom || comparePreset('month', today);
+    r = { a: c.a.map(x => (x instanceof Date ? x : parseDay(x))), b: c.b.map(x => (x instanceof Date ? x : parseDay(x))), la: 'Zeitraum A', lb: 'Zeitraum B' };
+  }
+  const q = `a_from=${dayKey(r.a[0])}&a_to=${dayKey(r.a[1])}&b_from=${dayKey(r.b[0])}&b_to=${dayKey(r.b[1])}`;
+  const c = await api('compare?' + q);
+  if (!isCurrent(key)) return;
+  const A = c.a, B = c.b;
+  const kpi = (label, a, b, diff, pct, fmt) => `<div class="card cmp-kpi"><div class="label">${label}</div>
+    <div class="cmp-vals"><div><div class="value">${esc(fmt(a))}</div><div class="hint">${esc(r.la)}</div></div>
+      <div><div class="value muted-v">${esc(fmt(b))}</div><div class="hint">${esc(r.lb)}</div></div></div>
+    ${diffHtml(diff, pct, fmt)}</div>`;
+  const pctOf = (x, y) => (y ? Math.round((x - y) / y * 1000) / 10 : null);
+  const num = v => nf0.format(v);
+  const topList = (p, lbl) => `<div class="card"><div class="card-head"><h2>${esc(lbl)}</h2><div class="meta">${esc(fmtRange(p.from, p.to))}</div></div>
+    ${p.top.length ? `<div class="cmp-top">${p.top.map((g, i) => `<a class="sess-row" href="#/spiele/${g.id}"><span class="rank">${i + 1}</span>${coverHtml(g, 'mini')}<div class="name">${esc(g.name)}</div><div class="dur">${esc(fmtDur(g.seconds))}</div></a>`).join('')}</div>`
+      : '<div class="empty">Keine Spielzeit in diesem Zeitraum.</div>'}</div>`;
+  main.innerHTML = `<div class="page">
+    <div><a class="back" href="#/verlauf">← Verlauf</a></div>
+    <div class="page-head"><div><h1>Zeiträume vergleichen</h1><div class="sub">Lokale Zeit · Sitzungen an den Grenzen zählen anteilig, die laufende bis jetzt</div></div>
+      <div class="seg" id="cmp-kind">${CMP_PRESETS.map(([v, l]) => `<button data-v="${v}" class="${kind === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="card cmp-ranges">
+      <div class="cmp-range"><span class="swatch" style="background:var(--accent)"></span><b>${esc(r.la)}</b> ${esc(fmtRange(A.from, A.to))} <span class="muted">(${A.days} ${A.days === 1 ? 'Tag' : 'Tage'})</span></div>
+      <div class="cmp-range"><span class="swatch" style="background:var(--s-other)"></span><b>${esc(r.lb)}</b> ${esc(fmtRange(B.from, B.to))} <span class="muted">(${B.days} ${B.days === 1 ? 'Tag' : 'Tage'})</span></div>
+      ${kind === 'custom' ? `<div class="cmp-custom">
+        <label>A von<input class="input" type="date" id="cmp-a-from" value="${A.from}" min="2000-01-01"></label><label>bis<input class="input" type="date" id="cmp-a-to" value="${A.to}" min="2000-01-01"></label>
+        <label>B von<input class="input" type="date" id="cmp-b-from" value="${B.from}" min="2000-01-01"></label><label>bis<input class="input" type="date" id="cmp-b-to" value="${B.to}" min="2000-01-01"></label>
+        <button class="btn" id="cmp-go">Vergleichen</button></div>` : ''}
+    </div>
+    <div class="cmp-kpis">
+      ${kpi('Spielzeit', A.total, B.total, c.diff.total, c.diff.pct, fmtDur)}
+      ${kpi('Sitzungen', A.sessions, B.sessions, A.sessions - B.sessions, pctOf(A.sessions, B.sessions), num)}
+      ${kpi('Spieltage', A.play_days, B.play_days, A.play_days - B.play_days, pctOf(A.play_days, B.play_days), num)}
+      ${kpi('Ø pro Spieltag', A.per_play_day, B.per_play_day, A.per_play_day - B.per_play_day, pctOf(A.per_play_day, B.per_play_day), fmtDur)}
+    </div>
+    <div class="card"><div class="card-head"><h2>Spiele im Vergleich</h2><div class="meta"><span class="swatch" style="background:var(--accent)"></span>${esc(r.la)} · <span class="swatch" style="background:var(--s-other)"></span>${esc(r.lb)}</div></div>
+      ${c.games.length ? `<div class="chart" id="chart-compare"></div>
+      <table class="table cmp-table"><thead><tr><th>Spiel</th><th class="r">${esc(r.la)}</th><th class="r">${esc(r.lb)}</th><th class="r">Differenz</th></tr></thead><tbody>
+      ${c.games.map(g => `<tr><td><a href="#/spiele/${g.id}">${esc(g.name)}</a></td><td class="r">${esc(fmtDur(g.a))}</td><td class="r">${esc(fmtDur(g.b))}</td>
+        <td class="r">${diffHtml(g.diff, g.pct, fmtDur)}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty">In beiden Zeiträumen wurde nichts gespielt.</div>'}</div>
+    <div class="cmp-tops">${topList(A, 'Top-Spiele: ' + r.la)}${topList(B, 'Top-Spiele: ' + r.lb)}</div>
+  </div>`;
+  wireCovers(main);
+  state.redraw = () => { const el = $('#chart-compare'); if (el) compareChart(el, c.games); };
+  state.redraw();
+  $$('#cmp-kind button').forEach(b => b.addEventListener('click', () => {
+    state.cmpKind = b.dataset.v; save('cmpKind', b.dataset.v);
+    renderCompare();
+  }));
+  const go = $('#cmp-go');
+  if (go) go.addEventListener('click', () => {
+    const v = id => $(id).value;
+    const vals = ['#cmp-a-from', '#cmp-a-to', '#cmp-b-from', '#cmp-b-to'].map(v);
+    if (vals.some(x => !/^\d{4}-\d{2}-\d{2}$/.test(x))) { toast('Bitte alle vier Daten angeben.', true); return; }
+    if (vals[1] < vals[0] || vals[3] < vals[2]) { toast('Ein Zeitraum endet vor seinem Beginn.', true); return; }
+    state.cmpCustom = { a: [vals[0], vals[1]], b: [vals[2], vals[3]] };
+    save('cmpCustom', JSON.stringify(state.cmpCustom));
+    renderCompare();
+  });
 }
 
 /* ================================================================ Einstellungen */
