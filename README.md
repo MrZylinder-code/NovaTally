@@ -61,8 +61,9 @@ Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Win
 |---|---|
 | **Übersicht** | Wochenrückblick auf die Vorwoche (einmal pro Woche), im Dezember/Januar ein Hinweis auf den Jahresrückblick, „Jetzt im Spiel“ mit Live-Timer, Heute/Woche/Monat/Gesamt, Ziele und Limits der laufenden Woche (falls eingestellt), Serien, Verlauf (7 T / 30 T / 90 T / 1 J / Gesamt), Top-Spiele, „Wann spielst du?“, Aktivitäts-Kalender |
 | **Jahresrückblick** | „Dein Spielejahr“ (Knopf *Jahresrückblick* in Übersicht und Verlauf): Gesamtzeit und Vergleich zum Vorjahr, Top 5, meistgespieltes Spiel je Monat, längste Sitzung und Serie, aktivster Monat und Wochentag, neu entdeckte Spiele; frühere Jahre wählbar; *Als Bild speichern* lädt ihn als PNG herunter |
-| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild) und Status-Plakette, Suche, Filter nach Status und Sortierung. Ein Klick öffnet die Detailseite mit Kennzahlen, Status (Spiele ich gerade, Backlog, Pausiert, Durchgespielt mit Datum, Abgebrochen), Wochenlimit und Wochenziel, Monatsverlauf und allen Sitzungen (einzeln löschbar). Nach einer Übernahme aus Steam steht dort auch die Spielzeit von vor NovaTally. Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
+| **Spiele** | Kacheln mit Cover (Steam-Cover, sonst das Symbol der Spiel-EXE oder ein eigenes Bild) und Status-Plakette, Suche, Filter nach Status und Sortierung (Spielzeit, zuletzt gespielt, Name, €/Stunde). Ein Klick öffnet die Detailseite mit Kennzahlen, Status (Spiele ich gerade, Backlog, Pausiert, Durchgespielt mit Datum, Abgebrochen), Wochenlimit und Wochenziel, Kaufpreis und Kosten pro Stunde, Monatsverlauf und allen Sitzungen (einzeln löschbar). Nach einer Übernahme aus Steam steht dort auch die Spielzeit von vor NovaTally. Dort kannst du das Spiel auch umbenennen, ihm ein eigenes Bild geben, es mit einem anderen zusammenführen, Sitzungen bearbeiten oder nachtragen oder es ausblenden |
 | **Verlauf** | Alle Sitzungen nach Tagen mit Tagessumme; jede Sitzung lässt sich bearbeiten oder löschen |
+| **Zeiträume vergleichen** | Knopf im Verlauf: Woche, Monat oder Jahr bis heute gegen das gleich lange Stück davor, oder zwei frei gewählte Zeiträume. Spielzeit mit Differenz (Stunden und Prozent), Sitzungen, Spieltage, Ø pro Spieltag, Top-Spiele beider Zeiträume und Differenz je Spiel |
 | **Einstellungen** | Autostart, Pause, Spiel im Tray-Symbol, Pausen-Erinnerung, Wochenrückblick, Jahresrückblick, Status automatisch anpassen, Wochenlimit für alle Spiele und Tray-Hinweis bei Limits, Design (System/Dunkel/Hell), Spiel manuell hinzufügen, eigene Spieleordner, ausgeschlossene Spiele, CSV-Export, Steam-Spielzeit von vorher, Sicherungen, Datenordner, erkannte Bibliotheken |
 
 - **NovaTally hat ein eigenes Fenster.** Schließen (X) versteckt es nur, das Tracking läuft im Tray weiter.
@@ -73,6 +74,9 @@ Beim ersten Start öffnet sich das Fenster, und NovaTally trägt sich in den Win
 - **Ziele und Limits** gelten pro Woche (Montag bis Sonntag). Ein Limit ist eine Obergrenze (grün, ab 80 % gelb,
   darüber rot), ein Ziel Zeit, die du dir vornimmst (Haken, sobald erreicht). Den Tray-Hinweis bei 80 % und beim
   Überschreiten schaltest du unter *Einstellungen → Ziele und Limits* ein; er kommt pro Woche und Limit nur einmal.
+- **Kosten pro Stunde**: Trag auf der Spielseite den Kaufpreis ein (0 = geschenkt oder kostenlos). NovaTally teilt ihn
+  durch die ganze Spielzeit des Spiels, also NovaTally- plus Steam-Zeit von vorher – bezahlt hast du einmal, egal wann
+  du gespielt hast. Unter einer Stunde Spielzeit gibt es nur einen Hinweis statt eines (irreführend hohen) Werts.
 - Alle Diagramme zeigen beim Darüberfahren mit der Maus die genauen Werte.
 
 ## FAQ
@@ -125,8 +129,11 @@ Ja: *Einstellungen → Daten → Steam-Spielzeit von vorher → Übernehmen*. No
 Gespeichert wird je Spiel die Steam-Zeit abzüglich dessen, was NovaTally schon gezählt hat – Steam zählt ja mit –,
 damit nichts doppelt zählt. Die Zeit erscheint getrennt als „vorher gespielt“ auf der Spielseite und in der
 Spieleliste; Statistiken, Diagramme und Verlauf bleiben bei der Zeit aus NovaTally. Erneut übernehmen aktualisiert
-die Werte, *Entfernen* löscht sie wieder. Spiele, die du seit NovaTally nie gestartet hast, tauchen dadurch nicht in
-der Liste auf; ihre Zeit erscheint, sobald du sie wieder spielst.
+die Werte, *Entfernen* löscht sie wieder. Spiele, die NovaTally noch nicht kennt (auch deinstallierte), kommen dabei
+in die Spieleliste. Ihre Namen stammen aus der Steam-Bibliothek oder dem lokalen Steam-Cache
+(`Steam\appcache\appinfo.vdf`); findet NovaTally keinen, heißt das Spiel vorläufig „Steam-Spiel 123“, bis ein
+späteres Übernehmen den Namen kennt. Umbenennen kannst du es jederzeit, dein Name bleibt. *Entfernen* nimmt solche
+Spiele wieder heraus, solange sie sonst nichts haben (keine Sitzungen, keinen Status, kein Ziel, keinen Preis).
 
 **Das Fenster öffnet sich im Browser statt als eigenes Fenster.**
 Das eigene Fenster nutzt Microsoft **WebView2**, das in Windows 10/11 bereits eingebaut ist. Fehlt es ausnahmsweise,
