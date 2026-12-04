@@ -66,6 +66,23 @@ public sealed class Database : IDisposable
         );
         """;
 
+    /// <summary>Tabellen ab 2.2 – wie <see cref="SchemaV21"/> nur ergänzt: 2.1 (und älter) öffnet die Datei weiter.</summary>
+    public const string SchemaV22 = """
+        CREATE TABLE IF NOT EXISTS imported_games (
+            game_id   INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            source    TEXT NOT NULL,          -- angelegt beim Übernehmen der Spielzeit von: 'steam'
+            auto_name TEXT NOT NULL           -- Name, den der Import gesetzt hat; anders als games.name: umbenannt
+        );
+        CREATE TABLE IF NOT EXISTS game_prices (
+            game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+            cents   INTEGER NOT NULL,         -- Kaufpreis in Cent (0: geschenkt/kostenlos)
+            changed INTEGER NOT NULL          -- wann gesetzt
+        );
+        """;
+
+    /// <summary>Name für ein Steam-Spiel, dessen Namen NovaTally nirgends findet (wird beim nächsten Import ersetzt).</summary>
+    public static string FallbackSteamName(string appid) => "Steam-Spiel " + appid;
+
     /// <summary>Spiele, bei denen von Haus aus nur ein bestimmtes Programm zählt (Name in Kleinbuchstaben → EXE).
     /// League of Legends: Der Client (LeagueClient*.exe) liegt im Spielordner – gezählt wird nur das Match.</summary>
     public static readonly IReadOnlyDictionary<string, string> DefaultOnlyExe = new Dictionary<string, string>
@@ -99,6 +116,7 @@ public sealed class Database : IDisposable
             Execute("PRAGMA foreign_keys=ON");
             Execute(Schema);
             Execute(SchemaV21);
+            Execute(SchemaV22);
             Migrate();
             RepairMergedExtras();
         }
@@ -135,7 +153,8 @@ public sealed class Database : IDisposable
     {
         const string merged = "SELECT id FROM games WHERE merged_into IS NOT NULL AND merged_into <> 0";
         if (Scalar($"SELECT (SELECT COUNT(*) FROM game_status WHERE game_id IN ({merged})) + " +
-                   $"(SELECT COUNT(*) FROM game_goals WHERE game_id IN ({merged}))") == 0)
+                   $"(SELECT COUNT(*) FROM game_goals WHERE game_id IN ({merged})) + " +
+                   $"(SELECT COUNT(*) FROM game_prices WHERE game_id IN ({merged}))") == 0)
             return;
         InTransaction(() =>
         {
@@ -149,6 +168,11 @@ public sealed class Database : IDisposable
                     "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
                     "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)");
             Execute($"DELETE FROM game_goals WHERE game_id IN ({merged})");
+            // Preis (2.2): wie beim Zusammenführen – der des Ziels, sonst der zuletzt gesetzte
+            Execute("INSERT INTO game_prices(game_id, cents, changed) " +
+                    "SELECT g.merged_into, p.cents, p.changed FROM game_prices p JOIN games g ON g.id = p.game_id " +
+                    "WHERE g.merged_into IS NOT NULL AND g.merged_into <> 0 ORDER BY p.changed DESC ON CONFLICT(game_id) DO NOTHING");
+            Execute($"DELETE FROM game_prices WHERE game_id IN ({merged})");
             return 0;
         });
     }
@@ -389,6 +413,12 @@ public sealed class Database : IDisposable
                     Execute("UPDATE games SET appid=? WHERE id=?", appid, row.Id);
                     row = row with { Appid = appid };
                 }
+                if (!string.IsNullOrEmpty(path) && string.IsNullOrEmpty(row.Path))
+                {
+                    // z. B. beim Steam-Import ohne Ordner angelegt, jetzt installiert: Ordner fürs Programmsymbol
+                    Execute("UPDATE games SET path=? WHERE id=?", path, row.Id);
+                    row = row with { Path = path };
+                }
                 return row;
             }
             DefaultOnlyExe.TryGetValue((name ?? "").ToLowerInvariant(), out var onlyExe);
@@ -565,6 +595,10 @@ public sealed class Database : IDisposable
                         "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=COALESCE(game_goals.weekly_limit, excluded.weekly_limit), " +
                         "weekly_goal=COALESCE(game_goals.weekly_goal, excluded.weekly_goal)", targetId, sourceId);
                 Execute("DELETE FROM game_goals WHERE game_id=?", sourceId);
+                // Kaufpreis: der des Ziels; hat das Ziel keinen, der der Quelle
+                Execute("INSERT INTO game_prices(game_id, cents, changed) SELECT ?, cents, changed FROM game_prices " +
+                        "WHERE game_id=? ON CONFLICT(game_id) DO NOTHING", targetId, sourceId);
+                Execute("DELETE FROM game_prices WHERE game_id=?", sourceId);
                 UnionOverlapsCore(targetId);
                 // Was schon auf source zeigte, zeigt jetzt direkt auf target (keine Ketten)
                 Execute("UPDATE games SET merged_into=? WHERE merged_into=?", targetId, sourceId);
@@ -669,6 +703,29 @@ public sealed class Database : IDisposable
             Execute("INSERT INTO game_goals(game_id, weekly_limit, weekly_goal) VALUES(?,?,?) " +
                     "ON CONFLICT(game_id) DO UPDATE SET weekly_limit=excluded.weekly_limit, weekly_goal=excluded.weekly_goal",
                     gameId, weeklyLimit, weeklyGoal);
+    }
+
+    // -------------------------------------------------------------- Kaufpreis
+    /// <summary>Kaufpreis in Cent (null: nicht gesetzt).</summary>
+    public long? GetPrice(long gameId) =>
+        One("SELECT cents FROM game_prices WHERE game_id=?", r => (object)r.GetInt64(0), gameId) as long?;
+
+    /// <summary>{game_id: Cent} aller Spiele mit Kaufpreis.</summary>
+    public Dictionary<long, long> AllPrices() =>
+        All("SELECT game_id, cents FROM game_prices", r => (r.GetInt64(0), r.GetInt64(1))).ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Kaufpreis in Cent setzen (null: entfernen).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negativ.</exception>
+    public void SetPrice(long gameId, long? cents, double now)
+    {
+        if (cents is null)
+        {
+            Execute("DELETE FROM game_prices WHERE game_id=?", gameId);
+            return;
+        }
+        ArgumentOutOfRangeException.ThrowIfNegative(cents.Value);
+        Execute("INSERT INTO game_prices(game_id, cents, changed) VALUES(?,?,?) " +
+                "ON CONFLICT(game_id) DO UPDATE SET cents=excluded.cents, changed=excluded.changed", gameId, cents.Value, (long)now);
     }
 
     // --------------------------------------------------------------- sessions
@@ -805,6 +862,61 @@ public sealed class Database : IDisposable
     }
 
     public int ClearPriorTimes(string source) => Execute("DELETE FROM prior_time WHERE source=?", source);
+
+    /// <summary>Schlüssel, für die der Import einen Spiel-Eintrag anlegen oder dessen Namen auffrischen könnte:
+    /// übernommene Zeit ohne Spiel, und vom Import angelegte Spiele, die noch ihren automatischen Namen tragen.</summary>
+    public List<string> ImportCandidates(string source) => All(
+        "SELECT p.key FROM prior_time p LEFT JOIN games g ON g.key = p.key WHERE p.source=? AND g.id IS NULL " +
+        "UNION SELECT g.key FROM imported_games i JOIN games g ON g.id = i.game_id " +
+        "WHERE i.source=? AND g.name = i.auto_name ORDER BY 1", r => r.GetString(0), source, source);
+
+    /// <summary>Spiel-Einträge für übernommene Zeit anlegen (Quelle = <paramref name="source"/>). Bestehende Spiele
+    /// bleiben, wie sie sind – nur ein vom Import angelegtes, nicht umbenanntes Spiel bekommt einen besseren Namen,
+    /// wenn <see cref="ImportedGame.NameKnown"/>. Gibt die Zahl der neu angelegten Spiele zurück.</summary>
+    public int AddImportedGames(string source, IEnumerable<ImportedGame> games) => InTransaction(() =>
+    {
+        int added = 0;
+        foreach (var g in games)
+        {
+            var row = GameByKey(g.Key);
+            if (row is null)
+            {
+                var created = GetOrCreateGame(g.Key, g.Name, source, g.Appid);
+                Execute("INSERT OR REPLACE INTO imported_games(game_id, source, auto_name) VALUES(?,?,?)", created.Id, source, g.Name);
+                added++;
+                continue;
+            }
+            if (!g.NameKnown || row.Name == g.Name)
+                continue;
+            // Nur, wenn der Name noch der vom Import ist: Umbenennungen des Nutzers bleiben
+            if (Execute("UPDATE imported_games SET auto_name=? WHERE game_id=? AND auto_name=?", g.Name, row.Id, row.Name) > 0)
+                Execute("UPDATE games SET name=? WHERE id=?", g.Name, row.Id);
+        }
+        return added;
+    });
+
+    /// <summary>Vom Import angelegte Spiele löschen, die nichts mehr tragen: keine übernommene Zeit, keine
+    /// Sitzungen, kein Status, keine Ziele, kein Preis, kein eigenes Bild, nicht ausgeschlossen, nicht umbenannt,
+    /// nicht zusammengeführt. Gibt die Zahl der gelöschten Spiele zurück.</summary>
+    public int RemoveUnusedImportedGames(string source) => InTransaction(() =>
+    {
+        var ids = All(
+            "SELECT g.id FROM imported_games i JOIN games g ON g.id = i.game_id WHERE i.source=? " +
+            "AND g.name = i.auto_name AND g.ignored=0 AND g.merged_into IS NULL AND g.icon_v IS NULL AND g.cover_v IS NULL " +
+            "AND NOT EXISTS (SELECT 1 FROM prior_time p WHERE p.key = g.key) " +
+            "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM game_exes x WHERE x.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM game_status st WHERE st.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM game_goals gg WHERE gg.game_id = g.id) " +
+            "AND NOT EXISTS (SELECT 1 FROM games m WHERE m.merged_into = g.id)" + ExtraKeepConditions,
+            r => r.GetInt64(0), source);
+        foreach (var id in ids)
+            Execute("DELETE FROM games WHERE id=?", id);  // imported_games folgt per ON DELETE CASCADE
+        return ids.Count;
+    });
+
+    /// <summary>Weitere Daten, die ein vom Import angelegtes Spiel behalten (ab 2.2: Kaufpreis).</summary>
+    private const string ExtraKeepConditions = " AND NOT EXISTS (SELECT 1 FROM game_prices gp WHERE gp.game_id = g.id)";
 
     public PriorInfo PriorInfo(string source) =>
         One("SELECT COUNT(*) AS n, MAX(imported) AS last FROM prior_time WHERE source=?",

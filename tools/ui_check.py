@@ -2,7 +2,7 @@
 
 Startet `NovaTally.Cli serve --demo --headless` auf einem freien Port mit fester Uhrzeit (02.12.2026, damit der
 Jahresrückblick fällig ist), öffnet Übersicht (mit Wochen- und Jahresrückblick), Spieleliste, Spielseite, Sitzungen,
-Einstellungen und den Jahresrückblick (samt PNG-Export) und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
+Einstellungen, den Zeitraumvergleich und den Jahresrückblick (samt PNG-Export) und meldet jeden JavaScript-Fehler, jede Fehlermeldung in der
 Konsole und jeden Fehler im Browser-Log (z. B. CSP-Verstöße, fehlgeschlagene Anfragen). Optional Screenshots.
 
     python3 tools/ui_check.py [--out <ordner>] [--no-build]
@@ -56,6 +56,7 @@ PAGES = [
     ("spielseite", "#/spiele/{game}", "#goals-game"),
     ("sitzungen", "#/verlauf", ".sess-row"),
     ("einstellungen", "#/einstellungen", "#set-limit-notify"),
+    ("vergleich", "#/vergleich", "#chart-compare svg"),
 ]
 
 # Erst nach dem Schließen der Hinweise: Der Jahresrückblick merkt sich beim Ansehen das Jahr
@@ -299,6 +300,80 @@ def main():
         cdp.pump(1.0)
         if api(port, f"game/{game}").get("weekly_limit") is not None:
             cdp.problems.append("Wochenlimit lässt sich nicht entfernen")
+        # Kaufpreis auf der Spielseite setzen („19,99“), Sortierung „€/Stunde“, Preis wieder entfernen (2.2)
+        before_price = api(port, f"game/{game}").get("price")
+        visit("preis", "#/spiele/{game}", "#price-save")
+        cdp.eval("(() => { document.querySelector('#price-input').value = '19,99';"
+                 " document.querySelector('#price-save').click(); })()")
+        cdp.pump(1.0)
+        g = api(port, f"game/{game}")
+        cdp.wait_for("#price-remove")
+        shown = cdp.eval("document.querySelector('#price-card .price-val .value').textContent")
+        good = g.get("price") == 19.99 and g.get("price_per_hour") is not None and "€" in (shown or "")
+        print(f"{'OK ' if good else 'ROT'} kaufpreis setzen ({g.get('price')} → {shown} pro Stunde)")
+        if not good:
+            cdp.problems.append(f"Kaufpreis: gespeichert {g.get('price')}, angezeigt {shown!r}")
+        elif out:
+            cdp.screenshot(out / "preis.png", "#price-card")
+        cdp.call("Page.navigate", url=base + "#/uebersicht")
+        cdp.wait_for(".kpis")
+        visit("preissortierung", "#/spiele", "#sort")
+        cdp.eval("document.querySelector('#sort button[data-v=\"price\"]').click()")
+        cdp.pump(0.5)
+        names = cdp.eval("[...document.querySelectorAll('.tile .name')].map(e => e.textContent)")
+        games_ = api(port, "games")
+        valued = sorted((g for g in games_ if g.get("price_per_hour") is not None), key=lambda g: g["price_per_hour"])
+        good = bool(valued) and names and names[0] == valued[0]["name"] and names[-1] in [g["name"] for g in games_ if g.get("price") is None]
+        print(f"{'OK ' if good else 'ROT'} sortierung €/stunde ({names[0] if names else '-'} zuerst)")
+        if not good:
+            cdp.problems.append(f"Sortierung €/Stunde: {names[:3]} … {names[-1:] if names else ''}")
+        elif out:
+            cdp.screenshot(out / "preissortierung.png")
+        cdp.eval("localStorage.removeItem('novatally.gamesSort'); state.gamesSort = 'time'")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/game/{game}/price", method="POST",
+                                     data=json.dumps({"price": before_price if before_price is not None else ""}).encode(),
+                                     headers={"X-NovaTally": "1", "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=10).close()
+        # Zeiträume vergleichen (2.2): Voreinstellung „Monat“, dann eigene Daten
+        visit("vergleich-monat", "#/verlauf", ".sess-row")
+        cdp.eval("document.querySelector('a[href=\"#/vergleich\"]').click()")
+        cdp.wait_for("#cmp-kind")
+        cdp.eval("document.querySelector('#cmp-kind button[data-v=\"month\"]').click()")
+        cdp.pump(1.0)
+        txt = cdp.eval("document.querySelector('.cmp-ranges') ? document.querySelector('.cmp-ranges').textContent : ''") or ""
+        good = "Dieser Monat" in txt and "Letzter Monat" in txt and cdp.eval("!!document.querySelector('#chart-compare svg')")
+        print(f"{'OK ' if good else 'ROT'} vergleich monat")
+        if not good:
+            cdp.problems.append(f"Vergleich Monat: {txt.strip()[:120]!r}")
+        elif out:
+            cdp.screenshot(out / "vergleich-monat.png")
+        cdp.eval("document.querySelector('#cmp-kind button[data-v=\"custom\"]').click()")
+        cdp.wait_for("#cmp-go")
+        cdp.eval("(() => { const set = (id, v) => { document.querySelector(id).value = v; };"
+                 " set('#cmp-a-from', '2026-11-01'); set('#cmp-a-to', '2026-11-30');"
+                 " set('#cmp-b-from', '2025-11-01'); set('#cmp-b-to', '2025-11-30');"
+                 " document.querySelector('#cmp-go').click(); })()")
+        cdp.pump(1.0)
+        want = api(port, "compare?a_from=2026-11-01&a_to=2026-11-30&b_from=2025-11-01&b_to=2025-11-30")
+        txt = cdp.eval("document.querySelector('.cmp-ranges') ? document.querySelector('.cmp-ranges').textContent : ''") or ""
+        rows = cdp.eval("document.querySelectorAll('.cmp-table tbody tr').length")
+        good = "Zeitraum A" in txt and "30 Tage" in txt and rows == len(want["games"]) and rows > 0
+        print(f"{'OK ' if good else 'ROT'} vergleich eigene daten ({rows} Spiele)")
+        if not good:
+            cdp.problems.append(f"Vergleich eigene Daten: {rows} Zeilen, erwartet {len(want['games'])}, {txt.strip()[:120]!r}")
+        elif out:
+            cdp.screenshot(out / "vergleich-eigene.png")
+        # Ein ungültiger gespeicherter Zeitraum (Server: 400) darf die Ansicht nicht dauerhaft blockieren
+        mark = len(cdp.problems)
+        cdp.eval("state.cmpCustom = {a: ['1999-01-01', '1999-01-31'], b: ['2026-11-01', '2026-11-30']}; renderCompare()")
+        cdp.pump(1.5)
+        # die absichtliche Antwort 400 meldet der Browser als Fehler – nur diese übergehen
+        cdp.problems[mark:] = [m for m in cdp.problems[mark:] if not ("compare" in m and "400" in m)]
+        good = cdp.eval("!!document.querySelector('#cmp-kind') && !!document.querySelector('#cmp-go')")
+        print(f"{'OK ' if good else 'ROT'} vergleich ungültiger gespeicherter zeitraum")
+        if not good:
+            cdp.problems.append("Vergleich: ungültiger gespeicherter Zeitraum blockiert die Ansicht")
+        cdp.eval("localStorage.removeItem('novatally.cmpKind'); localStorage.removeItem('novatally.cmpCustom'); state.cmpKind = 'week'")
         # Statusfilter in der Spieleliste: „Durchgespielt“ zeigt genau die Spiele mit diesem Status
         visit("statusfilter", "#/spiele", "#status-filter")
         cdp.eval("(() => { const s = document.querySelector('#status-filter'); s.value = 'finished';"
@@ -313,7 +388,19 @@ def main():
             cdp.problems.append(f"Statusfilter: {shown} Kacheln, {badges} Plaketten, erwartet {expected}")
         elif out:
             cdp.screenshot(out / "statusfilter.png")
-        cdp.eval("localStorage.removeItem('novatally.gamesStatus')")
+        cdp.eval("localStorage.removeItem('novatally.gamesStatus'); state.gamesStatus = 'all'")
+        # Spiel nur mit Steam-Zeit (2.2: legt der Steam-Import an, die Demo hat Portal 2): in der Liste und mit Spielseite
+        steam_only = next((g for g in api(port, "games") if not g["seconds"] and g.get("prior")), None)
+        cdp.call("Page.navigate", url=base + "#/uebersicht")  # gleiche Adresse lädt nicht neu
+        cdp.wait_for(".kpis")
+        visit("nur-steam", "#/spiele", ".tile")
+        tiles = cdp.eval("[...document.querySelectorAll('.tile')].filter(t => t.textContent.includes('nur auf Steam')).length")
+        good = steam_only is not None and tiles == 1
+        print(f"{'OK ' if good else 'ROT'} spiel nur mit steam-zeit in der liste ({tiles})")
+        if not good:
+            cdp.problems.append(f"Spiel nur mit Steam-Zeit: API {steam_only and steam_only['name']}, Kacheln {tiles}")
+        if steam_only:
+            visit("nur-steam-seite", f"#/spiele/{steam_only['id']}", ".prior-card")
         # Jahreshinweis schließen: merkt sich das Jahr (POST yearly/seen)
         cdp.call("Page.navigate", url=base + "#/uebersicht")
         if cdp.wait_for("#yearly-close"):
@@ -349,7 +436,9 @@ def main():
                     proc.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     failed = cdp.problems if cdp else ["Chromium nicht erreichbar"]
-    print(f"\n{len(PAGES) + len(LATER_PAGES) + 2} Ansichten, {len(failed)} Fehler")
+    for msg in failed:
+        print("Fehler:", msg)
+    print(f"\n{len(PAGES) + len(LATER_PAGES) + 8} Ansichten, {len(failed)} Fehler")
     return 1 if failed else 0
 
 

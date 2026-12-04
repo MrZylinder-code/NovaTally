@@ -354,6 +354,39 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .tile .last { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .tile .prior { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prior-card { display: flex; align-items: center; gap: 22px; }
+.tile .price-tag { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.price-row { display: flex; align-items: center; gap: 22px; }
+.price-row .price-val { flex: none; min-width: 110px; }
+.price-row .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.price-row .label { color: var(--muted); font-size: 12px; }
+.price-row .d { color: var(--text-2); font-size: 13px; }
+/* Zeiträume vergleichen (2.2) */
+.cmp-ranges { display: flex; flex-direction: column; gap: 6px; }
+.cmp-range { color: var(--text-2); font-size: 14px; }
+.cmp-range b { color: var(--text); margin-right: 6px; }
+.swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+.cmp-custom { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 8px; }
+.cmp-custom label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 13px; }
+.cmp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.cmp-kpi { display: flex; flex-direction: column; gap: 8px; }
+.cmp-kpi .label { color: var(--muted); font-size: 12.5px; font-weight: 550; }
+.cmp-vals { display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; }
+.cmp-vals .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cmp-vals .value.muted-v { font-size: 16px; color: var(--text-2); }
+.cmp-vals .hint { color: var(--muted); font-size: 12px; }
+.cmp-diff { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cmp-diff.up { color: var(--accent); }
+.cmp-diff.down { color: var(--s2); }
+.cmp-diff.same { color: var(--muted); }
+.cmp-table td.r, .cmp-table th.r { text-align: right; }
+.cmp-table a { color: var(--text); text-decoration: none; }
+.cmp-table a:hover { text-decoration: underline; }
+.cmp-tops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cmp-top .sess-row { grid-template-columns: 18px 54px minmax(0, 1fr) auto; }
+.cmp-top .rank { color: var(--muted); font-variant-numeric: tabular-nums; width: 18px; text-align: right; flex: none; }
+#chart-compare { margin-bottom: 10px; }
+@media (max-width: 980px) { .cmp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cmp-tops { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .price-row { flex-direction: column; align-items: flex-start; gap: 6px; } }
 .prior-card .prior-val { flex: none; }
 .prior-card .label { color: var(--muted); font-size: 12px; }
 .prior-card .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }

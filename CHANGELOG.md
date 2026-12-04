@@ -3,6 +3,34 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.2.0
+
+Zwei neue Funktionen und eine Korrektur beim Übernehmen der Steam-Spielzeit.
+
+- **Steam-Spielzeit von vorher: alle Spiele in der Sammlung.** Bisher war die übernommene Zeit nur bei Spielen zu
+  sehen, die NovaTally schon selbst erfasst hatte. Jetzt bekommt jedes Spiel mit Steam-Zeit einen Eintrag in der
+  Spieleliste, auch deinstallierte. Die Namen kommen aus der Steam-Bibliothek (installierte Spiele), sonst aus dem
+  lokalen Steam-Cache (`appcache\appinfo.vdf`), alles ohne Internet. Ist dort kein Name zu finden, heißt das Spiel
+  vorläufig „Steam-Spiel 123“; das nächste Übernehmen setzt den richtigen Namen, sobald er verfügbar ist. Umbenannte
+  Spiele behalten deinen Namen, ausgeschlossene bleiben ausgeschlossen. *Spielzeit* sortiert jetzt nach NovaTally-
+  plus Steam-Zeit. *Entfernen* nimmt auch die Spiele wieder heraus, die nur durch die Übernahme hinzukamen und sonst
+  nichts haben (keine Sitzungen, kein Status, kein Ziel, kein Preis). Statistiken zählen weiter nur die Zeit aus
+  NovaTally. Bitte einmal *Einstellungen → Steam-Spielzeit von vorher → Übernehmen* klicken.
+- **Kosten pro Stunde**: Auf der Spielseite trägst du ein, was du für ein Spiel bezahlt hast (0 = geschenkt oder
+  kostenlos). NovaTally zeigt, was dich eine Stunde Spielzeit gekostet hat: Kaufpreis geteilt durch die ganze
+  Spielzeit, also NovaTally- plus Steam-Zeit von vorher. Unter einer Stunde Spielzeit steht nur ein Hinweis. Die
+  Spieleliste sortiert auf Wunsch nach *€/Stunde* (günstigste zuerst, Spiele ohne Preis am Ende). Beim
+  Zusammenführen bleibt der Preis des Ziels; hat es keinen, übernimmt es den des anderen Spiels.
+- **Zeiträume vergleichen** (*Verlauf → Zeiträume vergleichen*): diese gegen letzte Woche, diesen gegen letzten
+  Monat, dieses gegen letztes Jahr (jeweils bis heute gegen das gleich lange Stück davor) oder zwei frei gewählte
+  Zeiträume. Gezeigt werden Spielzeit mit Differenz in Stunden und Prozent, Sitzungen, Spieltage, Ø pro Spieltag,
+  die Top-Spiele beider Zeiträume und je Spiel die Differenz. Sitzungen an den Grenzen zählen anteilig, die laufende
+  zählt mit.
+
+Die Datenbank bekommt zwei neue Tabellen (`imported_games`, `game_prices`), die alten bleiben unverändert: NovaTally
+2.1 öffnet eine von 2.2 benutzte Datei weiter. Führt 2.1 Spiele zusammen, holt 2.2 deren Preis beim nächsten Start
+zum Ziel.
+
 ## 2.1.1
 
 - **Weniger Arbeitsspeicher im Hintergrund**: Ist das NovaTally-Fenster 5 Minuten geschlossen, gibt NovaTally die

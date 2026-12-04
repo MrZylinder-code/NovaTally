@@ -296,6 +296,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         }
         if (path == "/api/yearly")
             return Json(Yearly(query.GetValueOrDefault("year")?[0], now));
+        if (path == "/api/compare")
+            return Json(CompareRanges(query, now));
         var m = GameRoute().Match(path);
         if (m.Success)
             return Json(Stats.GameDetail(Db, Id(m.Groups[1].Value), now, ctx.Tz) ?? throw new ApiError(404, "Spiel nicht gefunden"));
@@ -345,6 +347,24 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         review["window"] = Stats.YearlyWindow(today);
         review["years"] = new JsonArray(years.Select(y => (JsonNode?)y).ToArray());
         return review;
+    }
+
+    /// <summary>Zwei Zeiträume: <c>?a_from=JJJJ-MM-TT&amp;a_to=…&amp;b_from=…&amp;b_to=…</c> (je einschließlich).</summary>
+    private JsonObject CompareRanges(Dictionary<string, List<string>> query, double now)
+    {
+        DateOnly Day(string key)
+        {
+            var raw = query.GetValueOrDefault(key);
+            if (raw is not [var v] || !DayPattern().IsMatch(v) ||
+                !DateOnly.TryParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ||
+                d.Year < 2000 || d.Year > 2100)
+                throw new ApiError(400, "Zeiträume als Datum (JJJJ-MM-TT) erwartet: a_from, a_to, b_from, b_to");
+            return d;
+        }
+        DateOnly aFrom = Day("a_from"), aTo = Day("a_to"), bFrom = Day("b_from"), bTo = Day("b_to");
+        if (aTo < aFrom || bTo < bFrom)
+            throw new ApiError(400, "Ein Zeitraum endet vor seinem Beginn");
+        return Stats.Compare(Db, aFrom, aTo, bFrom, bTo, now, ctx.Tz);
     }
 
     private static JsonObject PublicUpdate(JsonObject info)
@@ -576,6 +596,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         m = GoalsRoute().Match(path);
         if (m.Success)
             return Json(PostGoals(Id(m.Groups[1].Value), body));
+        m = PriceRoute().Match(path);
+        if (m.Success)
+            return Json(PostPrice(Id(m.Groups[1].Value), body));
         m = CoverRemoveRoute().Match(path);
         if (m.Success)
         {
@@ -652,16 +675,22 @@ internal sealed partial class Handler(ServerContext ctx, int port)
                     if (!GameLibrary.SteamExcludedAppids.Contains(appid))
                         seconds["steam:" + appid] = Py.ToInt64(min * 60);
                 var result = Db.ImportPriorTimes("steam", seconds);
+                // Spiele, die NovaTally noch nicht kennt (z. B. deinstalliert), bekommen einen Eintrag – sonst wäre
+                // ihre Zeit nirgends zu sehen
+                int added = Db.AddImportedGames("steam", SteamImportGames(Db.ImportCandidates("steam")));
+                Db.RemoveUnusedImportedGames("steam");
                 return Json(new JsonObject
                 {
-                    ["apps"] = result.Apps, ["stored"] = result.Stored, ["known"] = result.Known, ["ok"] = true,
+                    ["apps"] = result.Apps, ["stored"] = result.Stored, ["known"] = result.Known, ["added"] = added, ["ok"] = true,
                     ["steam_import"] = PriorJson(Db.PriorInfo("steam"), true),
                 });
             }
             case "/api/steam/import/remove":
             {
                 int removed = Db.ClearPriorTimes("steam");
-                return Json(Ok(("removed", removed), ("steam_import", PriorJson(Db.PriorInfo("steam"), !ctx.Demo))));
+                int games = Db.RemoveUnusedImportedGames("steam");  // nur durch den Import angelegt und sonst leer
+                return Json(Ok(("removed", removed), ("games_removed", games),
+                               ("steam_import", PriorJson(Db.PriorInfo("steam"), !ctx.Demo))));
             }
             case "/api/weekly/seen":
             {
@@ -819,6 +848,80 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         return Ok(("id", game.Id), ("weekly_limit", limit), ("weekly_goal", goal));
     }
 
+    /// <summary>Steam-Typen, die nie ein Spiel sind (Proton, Laufzeitumgebungen, Werkzeuge, Konfiguration).</summary>
+    private static readonly HashSet<string> SteamNonGameTypes = new(StringComparer.OrdinalIgnoreCase) { "tool", "config" };
+
+    /// <summary>Namen für die Schlüssel <c>steam:&lt;appid&gt;</c>: installierte Spiele aus der Bibliothek, sonst der
+    /// lokale Steam-Cache, sonst „Steam-Spiel &lt;appid&gt;“. Ausgeschlossene Apps und Nicht-Spiele fallen weg.</summary>
+    private List<ImportedGame> SteamImportGames(List<string> keys)
+    {
+        var appids = keys.Where(k => k.StartsWith("steam:", StringComparison.Ordinal)).Select(k => k[6..])
+            .Where(a => a.Length > 0 && !GameLibrary.SteamExcludedAppids.Contains(a)).ToHashSet(StringComparer.Ordinal);
+        if (appids.Count == 0)
+            return [];
+        var library = new Dictionary<string, string>(StringComparer.Ordinal);
+        var steamPath = ctx.SteamPath ?? ctx.Library.FindSteamPath();
+        IEnumerable<LibraryEntry> entries = ctx.LibraryEntries();
+        if (ctx.SteamPath is not null)
+            entries = entries.Concat(ctx.Library.SteamGames(ctx.SteamPath));
+        foreach (var e in entries)
+            if (e.Source == "steam" && e.Appid is { } a && !library.ContainsKey(a) && e.Name.Trim().Length > 0)
+                library[a] = e.Name.Trim();
+        var missing = appids.Where(a => !library.ContainsKey(a)).ToHashSet(StringComparer.Ordinal);
+        var cache = missing.Count > 0 && !string.IsNullOrEmpty(steamPath)
+            ? SteamAppInfo.ReadNames(SteamAppInfo.PathIn(steamPath), missing, (m, e) => ctx.Log(m, e))
+            : [];
+        var output = new List<ImportedGame>();
+        foreach (var appid in appids.Order(StringComparer.Ordinal))
+        {
+            string name;
+            if (library.TryGetValue(appid, out var n))
+                name = n;
+            else if (cache.TryGetValue(appid, out var c))
+            {
+                if (c.Type is { } type && SteamNonGameTypes.Contains(type))
+                    continue;
+                name = c.Name;
+            }
+            else
+            {
+                output.Add(new ImportedGame("steam:" + appid, Database.FallbackSteamName(appid), appid, false));
+                continue;
+            }
+            if (GameLibrary.SteamExcludedWords.Any(w => name.ToLowerInvariant().Contains(w, StringComparison.Ordinal)))
+                continue;
+            output.Add(new ImportedGame("steam:" + appid, string.Concat(name.EnumerateRunes().Take(200)), appid, true));
+        }
+        return output;
+    }
+
+    /// <summary>Kaufpreis: <c>{"price": 59.99}</c> in Euro (0 = geschenkt/kostenlos); null oder "" entfernt ihn.
+    /// Zusammengeführte Spiele setzen den Preis ihres Ziels.</summary>
+    private JsonObject PostPrice(long gid, PyDict body)
+    {
+        var game = Db.Resolve(gid) ?? throw new ApiError(404, "Spiel nicht gefunden");
+        if (!body.ContainsKey("price"))
+            throw new ApiError(400, "Preis fehlt");
+        var raw = body["price"];
+        long? cents = null;
+        if (raw is not (null or ""))
+        {
+            // nur Zahlen (kein Text, kein true/false), auf Cent gerundet
+            decimal? euro = raw switch
+            {
+                BigInteger b when b >= 0 && b <= Prices.MaxCents => (decimal)b,
+                double d when double.IsFinite(d) && d >= 0 && d <= Prices.MaxCents => (decimal)d,
+                _ => null,
+            };
+            long c = euro is decimal e ? (long)Math.Round(e * 100, MidpointRounding.AwayFromZero) : -1;
+            if (c < 0 || c > Prices.MaxCents)
+                throw new ApiError(400, "Preis: eine Zahl von 0 bis 10.000 € (leer = kein Preis)");
+            cents = c;
+        }
+        Db.SetPrice(game.Id, cents, ctx.Now());
+        return Ok(("id", game.Id), ("price", Prices.Euro(cents)));
+    }
+
     private Reply UpdateInstall()
     {
         if (ctx.Demo)
@@ -940,6 +1043,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
     [GeneratedRegex(@"^/api/game/([0-9]+)/goals\z")]
     private static partial Regex GoalsRoute();
 
+    [GeneratedRegex(@"^/api/game/([0-9]+)/price\z")]
+    private static partial Regex PriceRoute();
+
     [GeneratedRegex(@"^/api/game/([0-9]+)/status\z")]
     private static partial Regex StatusRoute();
 
@@ -957,6 +1063,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}\z")]
     private static partial Regex WeekPattern();
+
+    [GeneratedRegex(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z")]
+    private static partial Regex DayPattern();
 
     [GeneratedRegex(@"^[0-9]{4}\z")]
     private static partial Regex YearPattern();

@@ -30,8 +30,11 @@ public static class Demo
     /// <summary>Steam-Spielzeit in Minuten (für „vorher gespielt“): mehr, als NovaTally in der Demo gezählt hat.</summary>
     public static readonly IReadOnlyDictionary<string, long> DemoSteamMinutes = new Dictionary<string, long>
     {
-        ["730"] = 52_000, ["413150"] = 9_300, ["292030"] = 14_800, ["367520"] = 2_000,
+        ["730"] = 52_000, ["413150"] = 9_300, ["292030"] = 14_800, ["367520"] = 2_000, ["620"] = 1_450,
     };
+
+    /// <summary>Spiele nur mit Steam-Zeit (vor NovaTally gespielt, heute nicht installiert) – legt der Import an (2.2).</summary>
+    public static readonly IReadOnlyList<(string Appid, string Name)> DemoSteamOnly = [("620", "Portal 2")];
 
     /// <summary>Status pro Spiel in der Demo.</summary>
     public static readonly IReadOnlyList<(string Key, string Status)> DemoStatus =
@@ -40,6 +43,13 @@ public static class Demo
         ("steam:292030", GameStatuses.Finished), ("steam:1091500", GameStatuses.Dropped),
         ("steam:427520", GameStatuses.Paused), ("steam:1145350", GameStatuses.Playing),
         ("steam:526870", GameStatuses.Playing), ("steam:413150", GameStatuses.Backlog),
+    ];
+
+    /// <summary>Kaufpreise in Cent (2.2, Kosten pro Stunde) – CS2 kostenlos, nicht jedes Spiel hat einen Preis.</summary>
+    public static readonly IReadOnlyList<(string Key, long Cents)> DemoPrices =
+    [
+        ("steam:1086940", 5999), ("steam:1245620", 5999), ("steam:730", 0), ("steam:1145350", 2999),
+        ("steam:427520", 3500), ("steam:413150", 1399), ("steam:367520", 1499), ("steam:620", 999),
     ];
 
     /// <summary>Läuft in der Demo gerade („Jetzt im Spiel“).</summary>
@@ -107,6 +117,7 @@ public static class Demo
             db.RecordExe("folder:demo-league", exe.ToLowerInvariant(), exe, t - ago * 86400);
         // Spielzeit „vorher gespielt“ wie nach „Steam-Spielzeit übernehmen“ (Minuten laut Steam)
         db.ImportPriorTimes("steam", DemoSteamMinutes.ToDictionary(kv => $"steam:{kv.Key}", kv => kv.Value * 60), t);
+        db.AddImportedGames("steam", DemoSteamOnly.Select(g => new ImportedGame("steam:" + g.Appid, g.Name, g.Appid, true)));
         // Status pro Spiel (2.1): „durchgespielt“ am letzten Spieltag
         foreach (var (key, status) in DemoStatus)
         {
@@ -119,6 +130,9 @@ public static class Demo
         db.SetGoals(ids["steam:730"], 3 * 3600, null);
         db.SetGoals(ids["steam:1145350"], null, 2 * 3600);
         db.SetGoals(ids["steam:413150"], null, 2 * 3600);
+        // Kaufpreise (2.2)
+        foreach (var (key, cents) in DemoPrices)
+            db.SetPrice(db.GameByKey(key)!.Id, cents, t);
         return true;
     }
 

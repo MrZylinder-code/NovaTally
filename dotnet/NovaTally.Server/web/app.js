@@ -18,6 +18,8 @@ const state = {
   pageTimer: null,     // periodische Aktualisierung der aktuellen Ansicht
   route: '',
   serverOffset: 0,     // Serverzeit - Browserzeit (Sekunden)
+  cmpKind: load('cmpKind', 'week'),
+  cmpCustom: (() => { try { const c = JSON.parse(load('cmpCustom', 'null')); return c && Array.isArray(c.a) && Array.isArray(c.b) ? c : null; } catch (e) { return null; } })(),
 };
 
 function load(key, fallback) {
@@ -454,6 +456,7 @@ const routes = {
   verlauf: renderHistory,
   einstellungen: renderSettings,
   jahr: renderYear,
+  vergleich: renderCompare,
 };
 async function route() {
   const [page, arg] = (location.hash.replace(/^#\/?/, '') || 'uebersicht').split('/');
@@ -462,7 +465,8 @@ async function route() {
   clearInterval(state.pageTimer);
   state.pageTimer = null;
   tip.hide();
-  for (const a of $$('.nav a')) a.classList.toggle('active', a.dataset.route === (routes[page] ? page : 'uebersicht'));
+  const navPage = { jahr: 'verlauf', vergleich: 'verlauf' }[page] || (routes[page] ? page : 'uebersicht');
+  for (const a of $$('.nav a')) a.classList.toggle('active', a.dataset.route === navPage);
   const key = location.hash;
   state.route = key;
   try {
@@ -871,7 +875,24 @@ async function yearPosterBlob(y) {
 }
 
 /* ================================================================ Spiele */
-const SORTS = [['time', 'Spielzeit'], ['last', 'Zuletzt gespielt'], ['name', 'Name']];
+const SORTS = [['time', 'Spielzeit'], ['last', 'Zuletzt gespielt'], ['name', 'Name'], ['price', '€/Stunde']];
+/* Kosten pro Stunde (2.2): Kaufpreis geteilt durch die ganze Spielzeit (NovaTally + Steam von vorher) */
+const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+function fmtEuro(v) { return eur.format(v || 0); }
+function parseEuro(v) {
+  let t = String(v || '').replace(/[€\s]/g, '');
+  if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');  // 1.234,56 → 1234.56
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+function euroValue(v) { return v == null ? '' : String(Math.round(v * 100) / 100).replace('.', ','); }
+/* Sortierung „€/Stunde“: günstigster Wert zuerst, dann mit Preis unter 1 Stunde, ohne Preis ans Ende */
+function priceRank(g) { return g.price == null ? 2 : g.price_per_hour == null ? 1 : 0; }
+function priceTagHtml(g) {
+  if (g.price == null) return '';
+  const v = g.price === 0 ? 'kostenlos' : g.price_per_hour == null ? `${fmtEuro(g.price)} · unter 1 Std gespielt` : `${fmtEuro(g.price_per_hour)} pro Std`;
+  return `<div class="price-tag" title="Kaufpreis ${esc(fmtEuro(g.price))}">${esc(v)}</div>`;
+}
 /* Status pro Spiel (2.1) – ohne Status: keine Plakette */
 const STATUS = { playing: 'Spiele ich gerade', backlog: 'Backlog', paused: 'Pausiert', finished: 'Durchgespielt', dropped: 'Abgebrochen' };
 const STATUS_ORDER = ['playing', 'backlog', 'paused', 'finished', 'dropped'];
@@ -880,8 +901,9 @@ async function renderGames() {
   const key = location.hash;
   const games = await api('games');
   if (!isCurrent(key)) return;
+  const steamOnly = games.filter(g => !g.seconds && g.prior).length;
   main.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'} mit Spielzeit</div></div>
+    <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'}${steamOnly ? ` · davon ${steamOnly} nur mit Steam-Zeit von vorher` : ''}</div></div>
       <div class="games-tools">
         <input class="input" id="search" type="search" placeholder="Spiel suchen …" value="${esc(state.gamesQuery)}">
         <select class="input status-filter" id="status-filter" aria-label="Nach Status filtern">${[['all', 'Alle Status']].concat(STATUS_ORDER.map(v => [v, STATUS[v]]), [['none', 'Ohne Status']])
@@ -897,17 +919,22 @@ async function renderGames() {
     const list = games.filter(g => (!q || g.name.toLowerCase().includes(q)) &&
       (sf === 'all' || (sf === 'none' ? !g.status : g.status === sf)));
     const cmp = {
-      time: (a, b) => b.seconds - a.seconds,
+      time: (a, b) => (b.seconds + (b.prior || 0)) - (a.seconds + (a.prior || 0)),  // mit Steam-Zeit von vorher
       last: (a, b) => (b.last || 0) - (a.last || 0),
       name: (a, b) => a.name.localeCompare(b.name, 'de'),
-    }[state.gamesSort];
+      price: (a, b) => priceRank(a) - priceRank(b) || (a.price_per_hour ?? a.price ?? 0) - (b.price_per_hour ?? b.price ?? 0)
+        || a.name.localeCompare(b.name, 'de'),
+    }[state.gamesSort] || ((a, b) => b.seconds - a.seconds);
     list.sort(cmp);
     grid.innerHTML = list.length ? list.map(g => `<a class="card tile" href="#/spiele/${g.id}">
         ${coverHtml(g)}${statusBadge(g.status)}
         <div class="body"><div class="name" title="${esc(g.name)}">${esc(g.name)}</div>
-          <div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
+          ${!g.seconds && g.prior ? `<div class="row"><div class="hours">${esc(fmtHours(g.prior))}</div><div class="last">nur auf Steam</div></div>
+          <div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">noch nicht mit NovaTally gespielt</div>`
+          : `<div class="row"><div class="hours">${esc(fmtHours(g.seconds))}</div>
           <div class="last"><span class="swatch" style="background:${seriesColor(g.slot)}"></span>${esc(relDay(g.last))}</div></div>
-          ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}
+          ${g.prior ? `<div class="prior" title="Spielzeit laut Steam aus der Zeit vor NovaTally">+ ${esc(fmtHours(g.prior))} vorher auf Steam</div>` : ''}`}
+          ${priceTagHtml(g)}
         </div></a>`).join('')
       : `<div class="card empty" style="grid-column:1/-1">${games.length ? 'Kein Spiel passt zu Suche und Filter.' : 'Noch keine Spiele erfasst. Starte ein Spiel – NovaTally erkennt es automatisch.'}</div>`;
     wireCovers(grid);
@@ -938,7 +965,7 @@ async function renderGame(id) {
       <div class="detail-info">
         <div><span class="badge">${esc(SOURCE_LABELS[g.source] || g.source || 'Unbekannt')}</span>${g.ignored ? ' <span class="badge">ausgeschlossen</span>' : ''} ${statusBadge(g.status)}</div>
         <h1>${esc(g.name)}</h1>
-        <div class="muted">${esc(fmtDur(g.seconds))} gespielt · zuletzt ${esc(relDay(g.last))}</div>
+        <div class="muted">${g.session_count || !g.prior ? `${esc(fmtDur(g.seconds))} gespielt · zuletzt ${esc(relDay(g.last))}` : `Noch nicht mit NovaTally gespielt · ${esc(fmtHours(g.prior.seconds))} auf Steam von vorher`}</div>
         <div class="detail-actions">
           <button class="btn small" id="btn-rename">Umbenennen</button>
           <button class="btn small" id="btn-cover">Bild ändern</button>
@@ -959,6 +986,7 @@ async function renderGame(id) {
     ${statusCardHtml(g)}
     ${gameGoalsHtml(g)}
     ${priorCardHtml(g)}
+    ${priceCardHtml(g)}
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
     <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt · <button class="btn small ghost" id="btn-add-session">Sitzung nachtragen</button></div></div>
@@ -1009,6 +1037,40 @@ async function renderGame(id) {
   wireCountCard(g);
   wireStatusCard(g);
   wireGameGoals(g);
+  wirePriceCard(g);
+}
+
+function priceCardHtml(g) {
+  let big, note;
+  const basis = `${fmtHours(g.price_seconds)}${g.prior ? ' (mit Steam-Zeit von vorher)' : ''}`;
+  if (g.price == null) { big = '–'; note = 'Trag ein, was du für das Spiel bezahlt hast – NovaTally rechnet aus, was dich eine Stunde Spielzeit kostet. 0 = geschenkt oder kostenlos.'; }
+  else if (g.price === 0) { big = fmtEuro(0); note = 'Geschenkt oder kostenlos – jede Stunde ist umsonst.'; }
+  else if (g.price_per_hour == null) { big = '–'; note = `Noch unter 1 Stunde gespielt – ein Wert pro Stunde wäre jetzt nicht aussagekräftig. Ab 1 Stunde steht er hier.`; }
+  else { big = fmtEuro(g.price_per_hour); note = `${esc(fmtEuro(g.price))} geteilt durch ${esc(basis)}. Je länger du spielst, desto günstiger wird jede Stunde.`; }
+  return `<div class="card" id="price-card"><div class="card-head"><h2>Kosten pro Stunde</h2><div class="meta">${g.price == null ? 'kein Kaufpreis eingetragen' : 'Kaufpreis ' + esc(fmtEuro(g.price))}</div></div>
+    <div class="price-row">
+      <div class="price-val"><div class="value">${esc(big)}</div><div class="label">${g.price_per_hour != null && g.price ? 'pro Stunde' : ''}</div></div>
+      <div class="d">${note}</div>
+    </div>
+    <div class="goal-inputs" style="margin-top:14px">
+      <label>Kaufpreis<span class="hours-in"><input class="input" id="price-input" inputmode="decimal" placeholder="z. B. 59,99" value="${esc(euroValue(g.price))}"> €</span></label>
+      <button class="btn" id="price-save">Speichern</button>
+      ${g.price != null ? '<button class="btn ghost" id="price-remove">Preis entfernen</button>' : ''}
+    </div></div>`;
+}
+function wirePriceCard(g) {
+  const btn = $('#price-save');
+  if (!btn) return;
+  const send = async (price, msg) => { if (await act(() => api(`game/${g.id}/price`, { price }), msg)) route(); };
+  btn.addEventListener('click', () => {
+    const v = parseEuro($('#price-input').value);
+    if (v === null) { if (g.price != null) send(null, 'Preis entfernt'); else toast('Bitte einen Preis eintragen, z. B. 59,99', true); return; }
+    if (!isFinite(v)) { toast('Bitte den Preis als Zahl angeben, z. B. 59,99', true); return; }
+    send(v, 'Preis gespeichert');
+  });
+  $('#price-input').addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
+  const rm = $('#price-remove');
+  if (rm) rm.addEventListener('click', () => send(null, 'Preis entfernt'));
 }
 
 function gameGoalsHtml(g) {
@@ -1195,7 +1257,7 @@ async function renderHistory() {
   }
   main.innerHTML = `<div class="page">
     <div class="page-head"><div><h1>Verlauf</h1><div class="sub">Alle Sitzungen nach Tagen</div></div>
-      <a class="btn small ghost" href="#/jahr">Jahresrückblick</a></div>
+      <div class="row-btns"><a class="btn small ghost" href="#/vergleich">Zeiträume vergleichen</a><a class="btn small ghost" href="#/jahr">Jahresrückblick</a></div></div>
     ${groups.length ? groups.map(g => `<div class="card day-group">
       <div class="day-head"><h3>${esc(fmtDay(parseDay(g.key), true))}</h3><div class="sum">${esc(fmtDur(g.sum))}</div></div>
       ${g.items.map(s => `<a class="sess-row" href="#/spiele/${s.game.id}">
@@ -1213,6 +1275,136 @@ async function renderHistory() {
   wireEdits(main);
   const more = $('#more');
   if (more) more.addEventListener('click', () => { state.historyLimit += 300; renderHistory(); });
+}
+
+/* ================================================================ Zeiträume vergleichen (2.2) */
+/* Voreinstellungen vergleichen den laufenden Zeitraum bis heute mit dem gleich langen Stück des vorigen
+   (z. B. Mo–Mi dieser Woche gegen Mo–Mi letzter Woche) – sonst wäre ein halber Monat immer „weniger“. */
+const CMP_PRESETS = [['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr'], ['custom', 'Eigene Daten']];
+function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+function clampDay(y, m, d) { return new Date(y, m, Math.min(d, new Date(y, m + 1, 0).getDate())); }
+function comparePreset(kind, today) {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (kind === 'week') {
+    const mon = addDays(t, -((t.getDay() + 6) % 7));
+    return { a: [mon, t], b: [addDays(mon, -7), addDays(t, -7)], la: 'Diese Woche', lb: 'Letzte Woche' };
+  }
+  if (kind === 'month') {
+    const prevFirst = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+    return { a: [new Date(t.getFullYear(), t.getMonth(), 1), t], b: [prevFirst, clampDay(prevFirst.getFullYear(), prevFirst.getMonth(), t.getDate())],
+      la: 'Dieser Monat', lb: 'Letzter Monat' };
+  }
+  return { a: [new Date(t.getFullYear(), 0, 1), t], b: [new Date(t.getFullYear() - 1, 0, 1), clampDay(t.getFullYear() - 1, t.getMonth(), t.getDate())],
+    la: 'Dieses Jahr', lb: 'Letztes Jahr' };
+}
+function fmtRange(from, to) {
+  const f = parseDay(from), t = parseDay(to);
+  if (from === to) return fmtDay(f, true);
+  return `${fmtDay(f, f.getFullYear() !== t.getFullYear())} – ${fmtDay(t, true)}`;
+}
+function diffHtml(diff, pct, fmt) {
+  if (!diff) return '<span class="cmp-diff same">± 0</span>';
+  const up = diff > 0;
+  return `<span class="cmp-diff ${up ? 'up' : 'down'}">${up ? '▲ +' : '▼ −'}${esc(fmt(Math.abs(diff)))}${pct != null ? ` (${up ? '+' : '−'}${nf1.format(Math.abs(pct))} %)` : ''}</span>`;
+}
+function compareChart(el, games) {
+  const W = Math.max(320, el.clientWidth), row = 34, top = 6, labelW = Math.min(200, Math.round(W * 0.3)), right = 70;
+  const H = top + games.length * row + 4;
+  const max = Math.max(1, ...games.map(g => Math.max(g.a, g.b)));
+  const bw = Math.max(40, W - labelW - right);
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spielzeit je Spiel in beiden Zeiträumen">`;
+  games.forEach((g, i) => {
+    const y = top + i * row;
+    const wa = Math.max(g.a ? 2 : 0, g.a / max * bw), wb = Math.max(g.b ? 2 : 0, g.b / max * bw);
+    const name = g.name.length > 28 ? g.name.slice(0, 27) + '…' : g.name;
+    svg += `<g class="cmp-row" data-i="${i}"><rect class="hit" x="0" y="${y}" width="${W}" height="${row}" fill="transparent"/>
+      <text x="${labelW - 10}" y="${y + row / 2 + 4}" text-anchor="end" class="axis">${esc(name)}</text>
+      <rect x="${labelW}" y="${y + 5}" width="${wa}" height="11" rx="3" fill="var(--accent)"/>
+      <rect x="${labelW}" y="${y + 18}" width="${wb}" height="11" rx="3" fill="var(--s-other)"/>
+      ${g.a ? `<text x="${labelW + wa + 6}" y="${y + 14}" class="axis">${esc(fmtHours(g.a))}</text>` : ''}
+      ${g.b ? `<text x="${labelW + wb + 6}" y="${y + 27}" class="axis">${esc(fmtHours(g.b))}</text>` : ''}</g>`;
+  });
+  el.innerHTML = svg + '</svg>';
+  $$('.cmp-row', el).forEach(r => bindTip(r, () => {
+    const g = games[+r.dataset.i];
+    return `<div class="tt-title">${esc(g.name)}</div>${ttRow('var(--accent)', 'Zeitraum A', fmtDur(g.a))}${ttRow('var(--s-other)', 'Zeitraum B', fmtDur(g.b))}`;
+  }));
+}
+async function renderCompare() {
+  const key = location.hash;
+  const kind = CMP_PRESETS.some(([v]) => v === state.cmpKind) ? state.cmpKind : 'week';
+  const today = new Date(nowSec() * 1000);
+  let r = kind === 'custom' ? null : comparePreset(kind, today);
+  if (!r) {
+    const c = state.cmpCustom || comparePreset('month', today);
+    r = { a: c.a.map(x => (x instanceof Date ? x : parseDay(x))), b: c.b.map(x => (x instanceof Date ? x : parseDay(x))), la: 'Zeitraum A', lb: 'Zeitraum B' };
+  }
+  const q = `a_from=${dayKey(r.a[0])}&a_to=${dayKey(r.a[1])}&b_from=${dayKey(r.b[0])}&b_to=${dayKey(r.b[1])}`;
+  let c;
+  try {
+    c = await api('compare?' + q);
+  } catch (e) {
+    if (kind !== 'custom' || !state.cmpCustom) throw e;
+    // gespeicherter eigener Zeitraum ungültig: verwerfen, sonst bliebe die Ansicht dauerhaft kaputt
+    state.cmpCustom = null; save('cmpCustom', 'null');
+    if (isCurrent(key)) { toast(e.message, true); renderCompare(); }
+    return;
+  }
+  if (!isCurrent(key)) return;
+  const A = c.a, B = c.b;
+  const kpi = (label, a, b, diff, pct, fmt) => `<div class="card cmp-kpi"><div class="label">${label}</div>
+    <div class="cmp-vals"><div><div class="value">${esc(fmt(a))}</div><div class="hint">${esc(r.la)}</div></div>
+      <div><div class="value muted-v">${esc(fmt(b))}</div><div class="hint">${esc(r.lb)}</div></div></div>
+    ${diffHtml(diff, pct, fmt)}</div>`;
+  const pctOf = (x, y) => (y ? Math.round((x - y) / y * 1000) / 10 : null);
+  const num = v => nf0.format(v);
+  const topList = (p, lbl) => `<div class="card"><div class="card-head"><h2>${esc(lbl)}</h2><div class="meta">${esc(fmtRange(p.from, p.to))}</div></div>
+    ${p.top.length ? `<div class="cmp-top">${p.top.map((g, i) => `<a class="sess-row" href="#/spiele/${g.id}"><span class="rank">${i + 1}</span>${coverHtml(g, 'mini')}<div class="name">${esc(g.name)}</div><div class="dur">${esc(fmtDur(g.seconds))}</div></a>`).join('')}</div>`
+      : '<div class="empty">Keine Spielzeit in diesem Zeitraum.</div>'}</div>`;
+  main.innerHTML = `<div class="page">
+    <div><a class="back" href="#/verlauf">← Verlauf</a></div>
+    <div class="page-head"><div><h1>Zeiträume vergleichen</h1><div class="sub">Lokale Zeit · Sitzungen an den Grenzen zählen anteilig, die laufende bis jetzt</div></div>
+      <div class="seg" id="cmp-kind">${CMP_PRESETS.map(([v, l]) => `<button data-v="${v}" class="${kind === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="card cmp-ranges">
+      <div class="cmp-range"><span class="swatch" style="background:var(--accent)"></span><b>${esc(r.la)}</b> ${esc(fmtRange(A.from, A.to))} <span class="muted">(${A.days} ${A.days === 1 ? 'Tag' : 'Tage'})</span></div>
+      <div class="cmp-range"><span class="swatch" style="background:var(--s-other)"></span><b>${esc(r.lb)}</b> ${esc(fmtRange(B.from, B.to))} <span class="muted">(${B.days} ${B.days === 1 ? 'Tag' : 'Tage'})</span></div>
+      ${kind === 'custom' ? `<div class="cmp-custom">
+        <label>A von<input class="input" type="date" id="cmp-a-from" value="${A.from}" min="2000-01-01" max="2100-12-31"></label><label>bis<input class="input" type="date" id="cmp-a-to" value="${A.to}" min="2000-01-01" max="2100-12-31"></label>
+        <label>B von<input class="input" type="date" id="cmp-b-from" value="${B.from}" min="2000-01-01" max="2100-12-31"></label><label>bis<input class="input" type="date" id="cmp-b-to" value="${B.to}" min="2000-01-01" max="2100-12-31"></label>
+        <button class="btn" id="cmp-go">Vergleichen</button></div>` : ''}
+    </div>
+    <div class="cmp-kpis">
+      ${kpi('Spielzeit', A.total, B.total, c.diff.total, c.diff.pct, fmtDur)}
+      ${kpi('Sitzungen', A.sessions, B.sessions, A.sessions - B.sessions, pctOf(A.sessions, B.sessions), num)}
+      ${kpi('Spieltage', A.play_days, B.play_days, A.play_days - B.play_days, pctOf(A.play_days, B.play_days), num)}
+      ${kpi('Ø pro Spieltag', A.per_play_day, B.per_play_day, A.per_play_day - B.per_play_day, pctOf(A.per_play_day, B.per_play_day), fmtDur)}
+    </div>
+    <div class="card"><div class="card-head"><h2>Spiele im Vergleich</h2><div class="meta"><span class="swatch" style="background:var(--accent)"></span>${esc(r.la)} · <span class="swatch" style="background:var(--s-other)"></span>${esc(r.lb)}</div></div>
+      ${c.games.length ? `<div class="chart" id="chart-compare"></div>
+      <table class="table cmp-table"><thead><tr><th>Spiel</th><th class="r">${esc(r.la)}</th><th class="r">${esc(r.lb)}</th><th class="r">Differenz</th></tr></thead><tbody>
+      ${c.games.map(g => `<tr><td><a href="#/spiele/${g.id}">${esc(g.name)}</a></td><td class="r">${esc(fmtDur(g.a))}</td><td class="r">${esc(fmtDur(g.b))}</td>
+        <td class="r">${diffHtml(g.diff, g.pct, fmtDur)}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty">In beiden Zeiträumen wurde nichts gespielt.</div>'}</div>
+    <div class="cmp-tops">${topList(A, 'Top-Spiele: ' + r.la)}${topList(B, 'Top-Spiele: ' + r.lb)}</div>
+  </div>`;
+  wireCovers(main);
+  state.redraw = () => { const el = $('#chart-compare'); if (el) compareChart(el, c.games); };
+  state.redraw();
+  $$('#cmp-kind button').forEach(b => b.addEventListener('click', () => {
+    state.cmpKind = b.dataset.v; save('cmpKind', b.dataset.v);
+    renderCompare();
+  }));
+  const go = $('#cmp-go');
+  if (go) go.addEventListener('click', () => {
+    const v = id => $(id).value;
+    const vals = ['#cmp-a-from', '#cmp-a-to', '#cmp-b-from', '#cmp-b-to'].map(v);
+    if (vals.some(x => !/^\d{4}-\d{2}-\d{2}$/.test(x))) { toast('Bitte alle vier Daten angeben.', true); return; }
+    if (vals.some(x => x < '2000-01-01' || x > '2100-12-31')) { toast('Bitte Daten zwischen 2000 und 2100 wählen.', true); return; }
+    if (vals[1] < vals[0] || vals[3] < vals[2]) { toast('Ein Zeitraum endet vor seinem Beginn.', true); return; }
+    state.cmpCustom = { a: [vals[0], vals[1]], b: [vals[2], vals[3]] };
+    save('cmpCustom', JSON.stringify(state.cmpCustom));
+    renderCompare();
+  });
 }
 
 /* ================================================================ Einstellungen */
@@ -1372,11 +1564,11 @@ async function renderSettings() {
     const r = await act(() => api('steam/import', {}));
     if (!r) return;
     showSteam(r.steam_import);
-    toast(r.stored ? `Steam-Spielzeit für ${r.stored} ${r.stored === 1 ? 'Spiel' : 'Spiele'} übernommen (${r.known} davon schon in NovaTally)`
+    toast(r.stored ? `Steam-Spielzeit für ${r.stored} ${r.stored === 1 ? 'Spiel' : 'Spiele'} übernommen (${r.known} davon schon in NovaTally${r.added ? `, ${r.added} neu in der Sammlung` : ''})`
       : 'Steam meldet keine Spielzeit aus der Zeit vor NovaTally.');
   });
   $('#steam-remove').addEventListener('click', async () => {
-    const ok = await openModal({ title: 'Steam-Spielzeit entfernen?', text: 'Die übernommene Spielzeit von vorher verschwindet von allen Spielseiten. Die von NovaTally erfasste Zeit bleibt unverändert. Übernehmen kannst du sie jederzeit erneut.', okLabel: 'Entfernen', danger: true });
+    const ok = await openModal({ title: 'Steam-Spielzeit entfernen?', text: 'Die übernommene Spielzeit von vorher verschwindet von allen Spielseiten. Spiele, die nur durch die Übernahme in die Sammlung kamen und sonst nichts haben (keine Sitzungen, kein Status, kein Ziel, kein Preis), verschwinden mit. Die von NovaTally erfasste Zeit bleibt unverändert. Übernehmen kannst du sie jederzeit erneut.', okLabel: 'Entfernen', danger: true });
     if (!ok) return;
     const r = await act(() => api('steam/import/remove', {}), 'Steam-Spielzeit entfernt');
     if (r) showSteam(r.steam_import);
@@ -1404,7 +1596,7 @@ async function renderSettings() {
 
 function steamText(si) {
   if (!si.available) return 'Im Demo-Modus nicht verfügbar.';
-  const what = 'Liest die Spielzeit aus der lokalen Steam-Datei (ohne Internet) und zeigt sie auf der Spielseite als „vorher gespielt“ – getrennt von der Zeit aus NovaTally.';
+  const what = 'Liest die Spielzeit aus den lokalen Steam-Dateien (ohne Internet) und zeigt sie auf der Spielseite als „vorher gespielt“ – getrennt von der Zeit aus NovaTally. Spiele, die NovaTally noch nicht kennt (auch deinstallierte), kommen dabei in die Sammlung.';
   if (!si.count) return what;
   return `Für ${si.count} ${si.count === 1 ? 'Spiel' : 'Spiele'} übernommen am ${esc(fmtDateShort(si.last))}. Erneut übernehmen aktualisiert die Werte.`;
 }

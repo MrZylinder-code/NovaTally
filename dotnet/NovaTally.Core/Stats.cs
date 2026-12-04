@@ -357,6 +357,7 @@ public static partial class Stats
         }
         var prior = db.PriorByGame();  // „vorher gespielt“ (z. B. Steam) – nur Anzeige, zählt nicht in seconds
         var statuses = db.AllStatuses();
+        var prices = db.AllPrices();
         var output = new JsonArray();
         foreach (var g in db.Games())
         {
@@ -377,6 +378,8 @@ public static partial class Stats
             }
             info["prior"] = prior.GetValueOrDefault(g.Id);
             info["status"] = statuses.TryGetValue(g.Id, out var st) ? st.Status : null;
+            Prices.Fill(info, prices.TryGetValue(g.Id, out var c) ? c : null,
+                        (agg.TryGetValue(g.Id, out var played) ? played.Seconds : 0) + prior.GetValueOrDefault(g.Id));
             output.Add(info);
         }
         return output;
@@ -427,6 +430,7 @@ public static partial class Stats
         var status = db.GetStatus(g.Id);
         info["status"] = status?.Status;
         info["finished"] = status?.Finished;
+        Prices.Fill(info, db.GetPrice(g.Id), total + (prior?.Seconds ?? 0));
         var goals = db.GetGoals(g.Id);
         info["weekly_limit"] = goals?.Limit;
         info["weekly_goal"] = goals?.Goal;
