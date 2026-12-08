@@ -13,6 +13,8 @@ pro Spiel, pro Tag, Woche, Monat und Jahr, über alle Launcher hinweg.
 - **Privat**: Alles bleibt in einer SQLite-Datei unter `%APPDATA%\NovaTally`. Ins Internet geht NovaTally nur für die
   Steam-Coverbilder und – ausschließlich auf deinen Wunsch – für die Update-Suche bei GitHub.
 
+Webseite: <https://mrzylinder-code.github.io/NovaTally/>
+
 ## Download (Windows 10/11)
 
 Unter [Releases](https://github.com/MrZylinder-code/NovaTally/releases/latest) gibt es drei Dateien:
