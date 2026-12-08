@@ -8,6 +8,7 @@ Ziele, Nicht-Ziele und Leitlinien stehen in `docs/GOAL.md` und `CONTRIBUTING.md`
 - Claude mergt seine PRs selbst (`gh pr merge <nr> --squash --admin`), sobald die CI grün ist und die Review-Befunde erledigt sind; die Pflicht-Freigabe im Regelsatz „main schützen“ wird dabei als Admin umgangen. Danach bei neuer Version das Tag setzen und pushen (Release-Ablauf in `CONTRIBUTING.md`).
 - NovaTally ist seit 2.0.0 eine C#-Anwendung (.NET 10) unter `dotnet/`. Die Oberfläche liegt in `dotnet/NovaTally.Server/web/`. Der Python-Code von 1.x ist entfernt (Historie und Tags bis v1.7.0 enthalten ihn).
 - Jede Änderung am ausgelieferten Programm (Code, Oberfläche, Installer) erhöht die Version in `dotnet/NovaTally.Core/AppInfo.cs` und bekommt einen Abschnitt in `CHANGELOG.md` (Feature → Minor, Fix → Patch); die Versionsnummer steht im PR-Titel. Reine Änderungen an Tests, CI, Werkzeugen oder Doku erhöhen sie nicht.
+- Die Webseite liegt in `website/` (statisch, GitHub Pages über `.github/workflows/pages.yml`). Screenshots darin zeigen Demo-Daten ohne Steam-Cover (fremde Grafiken); Änderungen dort erhöhen die Version nicht.
 - Die Windows-Teile (Tray, Fenster, Prozesse, Autostart, Installer) lassen sich hier nicht ausführen. Sie prüft die CI unter Windows (Jobs „.NET (windows-latest)“ und „Windows-Setup bauen“).
 
 ## Prüfen
