@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.3.0
+
+Neues Aussehen für die ganze Oberfläche. An den Funktionen und an deinen Daten ändert sich nichts.
+
+- **Laufende Zeit als Anzeige:** In „Jetzt im Spiel“ steht die Spielzeit groß in Signalorange. Orange ist sonst nur,
+  was gerade gewählt ist oder sich anklicken lässt; Diagramme und Balken behalten ihre eigenen Farben.
+- **Fenster mit Titelleiste:** Diagramme, Listen und Einstellungen haben einen Rahmen und eine Leiste mit ihrer
+  Überschrift. Alle Ecken sind kantig statt rund.
+- **Kennzahlen als Anzeigefelder:** Heute, Woche, Monat, Serien und die Zahlen der Spielseite teilen sich je einen
+  Rahmen mit Trennlinien statt vieler einzelner Kacheln.
+- **Eigene Schrift:** NovaTally bringt die Schrift Saira mit (SIL Open Font License), Zahlen stehen in ihrer schmalen
+  Form. Sie liegt im Programm, es wird nichts aus dem Internet geladen.
+- **Spieleliste:** Spiele ohne Bild zeigen ihren Namen groß auf einer Farbfläche statt zwei Buchstaben.
+- **Farben:** Graphitgrauer Grund statt Fast-Schwarz, keine Farbverläufe und keine Schatten mehr auf den Flächen. Das
+  helle Design ist entsprechend angepasst.
+- **Texte:** Überschriften in normaler Schreibweise statt in Großbuchstaben, Angaben als Satz statt mit Trennpunkten,
+  „im Schnitt“ statt „Ø“.
+- **Jahresrückblick als Bild** im selben Aussehen, mit der neuen Schrift.
+- Die Tastaturbedienung zeigt überall einen sichtbaren Fokusrahmen; wer in Windows Animationen abgeschaltet hat,
+  bekommt auch hier keine.
+
 ## 2.2.1
 
 Zwei kleine Korrekturen an den neuen Funktionen von 2.2.0.
