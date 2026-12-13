@@ -823,7 +823,7 @@ function yearPosterSvg(y, fontCss = '') {
   const c = n => cs.getPropertyValue(n).trim() || '#888';
   const col = slot => c(slot ? `--s${slot}` : '--s-other');
   const W = 1080, H = 1350, P = 72;
-  const font = 'font-family="Archivo, Segoe UI, system-ui, -apple-system, sans-serif"';
+  const font = 'font-family="Saira, Segoe UI, system-ui, -apple-system, sans-serif"';
   const wide = 'font-weight="800" style="font-stretch:125%"', narrow = 'font-weight="600" style="font-stretch:72%"';
   const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
   const t = (x, yy, size, fill, text, extra = '') => `<text x="${x}" y="${yy}" font-size="${size}" fill="${fill}" ${extra}>${esc(text)}</text>`;
@@ -880,10 +880,10 @@ let posterFontCss = null;
 async function posterFont() {
   if (posterFontCss != null) return posterFontCss;
   try {
-    const buf = new Uint8Array(await (await fetch('/fonts/archivo-latin.woff2')).arrayBuffer());
+    const buf = new Uint8Array(await (await fetch('/fonts/saira-latin.woff2')).arrayBuffer());
     let bin = '';
     for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    posterFontCss = `@font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`;
+    posterFontCss = `@font-face{font-family:"Saira";font-weight:100 900;font-stretch:50% 125%;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`;
   } catch (e) {
     posterFontCss = '';
   }

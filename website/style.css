@@ -1,8 +1,8 @@
 /* NovaTally – Webseite. Farben, Schrift und Zählwerk wie in der App (dotnet/NovaTally.Server/web/app.css), dunkel.
    Keine Karten, keine Verläufe: Text steht frei, ein Strich markiert Einträge, Flächen gibt es nur für Bilder und Knöpfe. */
 @font-face {
-  font-family: "Archivo"; font-style: normal; font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
-  src: url("fonts/archivo-latin.woff2") format("woff2");
+  font-family: "Saira"; font-style: normal; font-weight: 100 900; font-stretch: 50% 125%; font-display: swap;
+  src: url("fonts/saira-latin.woff2") format("woff2");
 }
 
 :root {
@@ -18,7 +18,7 @@
   --accent: #6ba6f8;
   --accent-fill: #2f6bd6;
   --warn: #fab219;
-  --font: "Archivo", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font: "Saira", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -130,3 +130,22 @@ details p { margin: 0 0 20px; color: var(--text-2); }
   html { scroll-behavior: auto; }
   .counter b.roll span { animation: none; }
 }
+
+/* ===== Entwurf B „Werkbank“: Graphit und Signalorange, kantig, Zeit als orange Anzeige ===== */
+:root {
+  --bg: #15181b; --well: #0f1113; --panel: #22272c; --control: #2d343a; --line: #3d454c;
+  --text: #e9ecee; --text-2: #b8c0c7; --muted: #8b959e; --accent: #f5894a; --accent-fill: #f0763a;
+}
+body { font-stretch: 108%; }
+h1, h2, h3, .logo, .dl-main strong { font-stretch: 100%; font-weight: 700; letter-spacing: 0; }
+.hero h1 { font-size: clamp(40px, 6.8vw, 92px); line-height: .98; }
+.counter { color: var(--accent); gap: 0; font-stretch: 62%; font-weight: 500; font-size: clamp(64px, 10vw, 128px); }
+.counter b { background: none; border-radius: 0; }
+.counter b span { min-width: .5em; padding: 0; }
+.counter i { color: inherit; padding: 0 .04em; }
+.btn { color: #1b1f23; border-radius: 3px; }
+.btn:hover { color: #1b1f23; }
+.shot { border-radius: 3px; }
+.dl-main { border-radius: 3px; border: 1px solid var(--line); }
+code { border-radius: 2px; }
+.counter b.roll span { animation: none; }

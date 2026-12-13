@@ -9,7 +9,7 @@ Neues Aussehen für die ganze Oberfläche. An den Funktionen und an deinen Daten
 
 - **Zählwerk in „Jetzt im Spiel“:** Die laufende Spielzeit steht Ziffer für Ziffer in eigenen Zellen und rollt weiter,
   wenn sich eine Ziffer ändert.
-- **Eigene Schrift:** NovaTally bringt die Schrift Archivo mit (SIL Open Font License) – breit für Titel, schmal für
+- **Eigene Schrift:** NovaTally bringt die Schrift Saira mit (SIL Open Font License) – breit für Titel, schmal für
   Zahlen. Sie liegt im Programm, es wird nichts aus dem Internet geladen.
 - **Kennzahlen ohne Kacheln:** Heute, Woche, Monat, Serien und die Zahlen der Spielseite stehen frei mit einem Strich
   davor statt in vielen gleichen Kästen. Flächen gibt es nur noch für Diagramme, Listen und Einstellungen.

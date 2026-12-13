@@ -226,5 +226,5 @@ Beiträge sind willkommen: Fehlerberichte, neue Erkennungsregeln für Launcher, 
 
 [MIT](LICENSE): frei nutzbar, veränderbar und weitergebbar, solange der Lizenzhinweis erhalten bleibt.
 
-Die Schrift der Oberfläche und der Webseite ist [Archivo](https://github.com/Omnibus-Type/Archivo) von Omnibus-Type
+Die Schrift der Oberfläche und der Webseite ist [Saira](https://github.com/Omnibus-Type/Saira) von Omnibus-Type
 unter der [SIL Open Font License 1.1](dotnet/NovaTally.Server/web/fonts/OFL.txt).

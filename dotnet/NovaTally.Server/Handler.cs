@@ -40,9 +40,9 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         ["/app.js"] = ("app.js", "application/javascript; charset=utf-8"),
         ["/icon.ico"] = ("icon.ico", "image/x-icon"),
         ["/favicon.ico"] = ("icon.ico", "image/x-icon"),
-        // Schrift der Oberfläche (Archivo, SIL OFL 1.1 – Lizenz in web/fonts/OFL.txt)
-        ["/fonts/archivo-latin.woff2"] = ("fonts/archivo-latin.woff2", "font/woff2"),
-        ["/fonts/archivo-latin-ext.woff2"] = ("fonts/archivo-latin-ext.woff2", "font/woff2"),
+        // Schrift der Oberfläche (Saira, SIL OFL 1.1 – Lizenz in web/fonts/OFL.txt)
+        ["/fonts/saira-latin.woff2"] = ("fonts/saira-latin.woff2", "font/woff2"),
+        ["/fonts/saira-latin-ext.woff2"] = ("fonts/saira-latin-ext.woff2", "font/woff2"),
     };
 
     private static readonly string[] SystemDirs = ["\\windows\\", "\\program files\\windowsapps\\microsoft.", "\\system32\\"];
