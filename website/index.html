@@ -30,7 +30,7 @@
   <section class="hero wrap">
     <h1>Wie lange hast du eigentlich wirklich gespielt?</h1>
     <div class="hero-count">
-      <div class="counter" id="counter" role="timer" aria-label="Zeit, seit diese Seite offen ist"><b><span>0</span></b><i>:</i><b><span>0</span></b><b><span>0</span></b><i>:</i><b><span>0</span></b><b><span>0</span></b></div>
+      <div class="counter" id="counter" role="timer" aria-label="Zeit, seit diese Seite offen ist">0:00:00</div>
       <p class="lead"><span id="counter-text" hidden>Die Uhr läuft, seit du diese Seite geöffnet hast. Gestartet hast du sie nicht. </span>NovaTally
         zählt deine Spielzeit genauso von allein: sobald ein Spiel läuft, über alle Launcher hinweg.
         Ohne Konto, ohne Cloud, ohne Chat.</p>
@@ -203,21 +203,14 @@
 </footer>
 
 <script>
-  // Das Zählwerk läuft, seit die Seite offen ist – so wie NovaTally mitzählt, ohne dass man etwas startet.
+  // Die Uhr läuft, seit die Seite offen ist – so wie NovaTally mitzählt, ohne dass man etwas startet.
   (function () {
     var el = document.getElementById('counter'), start = Date.now();
     document.getElementById('counter-text').hidden = false;
     function tick() {
       var sec = Math.floor((Date.now() - start) / 1000);
       var text = Math.floor(sec / 3600) % 10 + ':' + String(Math.floor(sec / 60) % 60).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
-      for (var i = 0; i < el.children.length; i++) {
-        var cell = el.children[i];
-        if (cell.textContent === text[i]) continue;
-        cell.firstChild.textContent = text[i];
-        cell.classList.remove('roll');
-        void cell.offsetWidth;
-        cell.classList.add('roll');
-      }
+      if (el.textContent !== text) el.textContent = text;
     }
     setInterval(tick, 250);
   })();

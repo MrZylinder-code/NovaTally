@@ -7,17 +7,19 @@ Abschnitt (`## <Version>`) als Beschreibung.
 
 Neues Aussehen für die ganze Oberfläche. An den Funktionen und an deinen Daten ändert sich nichts.
 
-- **Zählwerk in „Jetzt im Spiel“:** Die laufende Spielzeit steht Ziffer für Ziffer in eigenen Zellen und rollt weiter,
-  wenn sich eine Ziffer ändert.
-- **Eigene Schrift:** NovaTally bringt die Schrift Saira mit (SIL Open Font License) – breit für Titel, schmal für
-  Zahlen. Sie liegt im Programm, es wird nichts aus dem Internet geladen.
-- **Kennzahlen ohne Kacheln:** Heute, Woche, Monat, Serien und die Zahlen der Spielseite stehen frei mit einem Strich
-  davor statt in vielen gleichen Kästen. Flächen gibt es nur noch für Diagramme, Listen und Einstellungen.
-- **Spieleliste als Regal:** Bild und darunter Name, Spielzeit und Datum, ohne Karte drumherum. Spiele ohne Bild zeigen
-  ihren Namen groß auf einer Farbfläche statt zwei Buchstaben.
-- **Farben:** Schieferblauer Grund statt Fast-Schwarz, keine Farbverläufe und keine Schatten mehr auf den Flächen. Das
+- **Laufende Zeit als Anzeige:** In „Jetzt im Spiel“ steht die Spielzeit groß in Signalorange. Orange ist sonst nur,
+  was gerade gewählt ist oder sich anklicken lässt; Diagramme und Balken behalten ihre eigenen Farben.
+- **Fenster mit Titelleiste:** Diagramme, Listen und Einstellungen haben einen Rahmen und eine Leiste mit ihrer
+  Überschrift. Alle Ecken sind kantig statt rund.
+- **Kennzahlen als Anzeigefelder:** Heute, Woche, Monat, Serien und die Zahlen der Spielseite teilen sich je einen
+  Rahmen mit Trennlinien statt vieler einzelner Kacheln.
+- **Eigene Schrift:** NovaTally bringt die Schrift Saira mit (SIL Open Font License), Zahlen stehen in ihrer schmalen
+  Form. Sie liegt im Programm, es wird nichts aus dem Internet geladen.
+- **Spieleliste:** Spiele ohne Bild zeigen ihren Namen groß auf einer Farbfläche statt zwei Buchstaben.
+- **Farben:** Graphitgrauer Grund statt Fast-Schwarz, keine Farbverläufe und keine Schatten mehr auf den Flächen. Das
   helle Design ist entsprechend angepasst.
-- **Texte:** Überschriften in normaler Schreibweise statt in Großbuchstaben, Angaben als Satz statt mit Trennpunkten.
+- **Texte:** Überschriften in normaler Schreibweise statt in Großbuchstaben, Angaben als Satz statt mit Trennpunkten,
+  „im Schnitt“ statt „Ø“.
 - **Jahresrückblick als Bild** im selben Aussehen, mit der neuen Schrift.
 - Die Tastaturbedienung zeigt überall einen sichtbaren Fokusrahmen; wer in Windows Animationen abgeschaltet hat,
   bekommt auch hier keine.

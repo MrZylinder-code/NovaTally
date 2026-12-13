@@ -74,10 +74,6 @@ function fmtClock(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
-/** Zählwerk für „Jetzt im Spiel“: jede Ziffer in einer eigenen Zelle; der Text bleibt „0:47:00“. */
-function counterHtml(sec) {
-  return [...fmtClock(sec)].map(ch => (ch === ':' ? '<i>:</i>' : `<b><span>${ch}</span></b>`)).join('');
-}
 function pad(n) { return String(n).padStart(2, '0'); }
 function parseDay(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
 function fmtDay(date, withYear) {
@@ -274,10 +270,7 @@ function hourLabel(h) {
   return `${nf0.format(h)} Std`;
 }
 /** Balken mit abgerundetem Datenende (oben, 4 px) und gerader Grundlinie. */
-function barPath(x, y, w, h, r = 4) {
-  r = Math.max(0, Math.min(r, w / 2, h));
-  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
-}
+function barPath(x, y, w, h) { return `M${x},${y + h}V${y}H${x + w}V${y + h}Z`; }
 /** Gemeinsames Gerüst für Säulendiagramme: Raster + Achse. Gibt Skalen zurück. */
 function frame(width, height, maxSec, m) {
   const maxH = Math.max(maxSec / 3600, 0.5);
@@ -402,7 +395,7 @@ function heatmap(el, heat, todayIso) {
     const c = Math.floor(i / 7), r = i % 7;
     const d = new Date(start); d.setDate(start.getDate() + i);
     const x = left + c * (cell + gap), yy = topPad + r * (cell + gap);
-    cells += `<rect class="hc" data-i="${i}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="${Math.min(3, cell / 4)}" style="fill:var(--h${heatLevel(sec)})"/>`;
+    cells += `<rect class="hc" data-i="${i}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="1" style="fill:var(--h${heatLevel(sec)})"/>`;
     if (r === 0 && d.getMonth() !== lastMonth) {
       // Monatslabel an der ersten Woche, die (überwiegend) im neuen Monat liegt
       if (x - lastX > 30 && (i > 0 || d.getDate() <= 7)) {
@@ -454,17 +447,8 @@ function applyTheme(theme) {
 }
 function tickTimers() {
   for (const el of $$('[data-since]')) {
-    const sec = nowSec() - Number(el.dataset.since), text = fmtClock(sec);
-    if (el.textContent === text) continue;
-    if (!el.classList.contains('now-timer')) { el.textContent = text; continue; }
-    if (el.textContent.length !== text.length) { el.innerHTML = counterHtml(sec); continue; }
-    [...el.children].forEach((cell, i) => {  // nur die Ziffern anfassen, die sich ändern – die rollen dann nach
-      if (cell.textContent === text[i]) return;
-      cell.firstChild.textContent = text[i];
-      cell.classList.remove('roll');
-      void cell.offsetWidth;
-      cell.classList.add('roll');
-    });
+    const text = fmtClock(nowSec() - Number(el.dataset.since));
+    if (el.textContent !== text) el.textContent = text;
   }
 }
 
@@ -511,7 +495,7 @@ function renderNowCard(el) {
     el.innerHTML = `${bgHtml(run)}<div class="now-inner">${coverHtml(run)}<div class="now-text">
       <div class="now-label"><span class="live"></span>Jetzt im Spiel</div>
       <a class="now-name" href="#/spiele/${run.id}">${esc(run.name)}</a>
-      <div class="now-timer" role="timer" aria-label="Spielzeit dieser Sitzung" data-since="${run.start}">${counterHtml(nowSec() - run.start)}</div>
+      <div class="now-timer" role="timer" aria-label="Spielzeit dieser Sitzung" data-since="${run.start}">${fmtClock(nowSec() - run.start)}</div>
       <div class="now-sub">gestartet um ${fmtTime(run.start)} Uhr</div>${more}</div></div>`;
   } else if (s.last) {
     const l = s.last;
@@ -566,7 +550,7 @@ async function renderOverview() {
     </div>
     <div class="toolbar">
       <div class="seg" id="range">${RANGES.map(([v, l]) => `<button data-v="${v}" class="${String(o.range) === v ? 'active' : ''}">${l}</button>`).join('')}</div>
-      <div class="meta">${esc(fmtDur(o.range_total))} im Zeitraum, an ${o.active_days} von ${o.range_days} Tagen gespielt, Ø ${esc(fmtDur(o.range_total / Math.max(1, o.range_days)))} pro Tag</div>
+      <div class="meta">${esc(fmtDur(o.range_total))} im Zeitraum, an ${o.active_days} von ${o.range_days} Tagen gespielt, im Schnitt ${esc(fmtDur(o.range_total / Math.max(1, o.range_days)))} pro Tag</div>
     </div>
     <div class="card">
       <div class="card-head"><h2>Spielzeit-Verlauf</h2><div class="meta">${{ day: 'pro Tag', week: 'pro Woche', month: 'pro Monat' }[o.history.unit]}</div></div>
@@ -754,7 +738,7 @@ async function renderYear(arg) {
       <div class="year-kpis">
         <div><div class="label">Spieltage</div><div class="value">${nf0.format(y.active_days)}</div><div class="hint">von ${y.year === thisYear ? 'bisher ' : ''}${daysSoFar} Tagen</div></div>
         <div><div class="label">Spiele</div><div class="value">${nf0.format(y.games)}</div><div class="hint">${y.discovered.length} neu entdeckt</div></div>
-        <div><div class="label">Sitzungen</div><div class="value">${nf0.format(y.sessions)}</div><div class="hint">Ø ${esc(fmtDur(y.total / Math.max(1, y.sessions)))}</div></div>
+        <div><div class="label">Sitzungen</div><div class="value">${nf0.format(y.sessions)}</div><div class="hint">im Schnitt ${esc(fmtDur(y.total / Math.max(1, y.sessions)))}</div></div>
       </div>
     </div>
     <div class="facts">
@@ -824,50 +808,51 @@ function yearPosterSvg(y, fontCss = '') {
   const col = slot => c(slot ? `--s${slot}` : '--s-other');
   const W = 1080, H = 1350, P = 72;
   const font = 'font-family="Saira, Segoe UI, system-ui, -apple-system, sans-serif"';
-  const wide = 'font-weight="800" style="font-stretch:125%"', narrow = 'font-weight="600" style="font-stretch:72%"';
+  const head = 'font-weight="700"', narrow = 'font-weight="500" style="font-stretch:62%"';
   const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
   const t = (x, yy, size, fill, text, extra = '') => `<text x="${x}" y="${yy}" font-size="${size}" fill="${fill}" ${extra}>${esc(text)}</text>`;
-  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ${font}>
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ${font} style="font-stretch:108%">
     <style>${fontCss}</style><rect width="${W}" height="${H}" fill="${c('--bg')}"/>`;
-  out += t(P, 112, 26, c('--text-2'), 'NovaTally', wide);
-  out += t(P, 186, 58, c('--text'), `Dein Spielejahr ${y.year}`, wide);
+  out += t(P, 112, 26, c('--text-2'), 'NovaTally', head);
+  out += t(P, 186, 58, c('--text'), `Dein Spielejahr ${y.year}`, head);
   const hours = Math.floor(y.total / 3600);
   out += hours >= 1
-    ? `<text x="${P - 6}" y="410" font-size="250" fill="${c('--text')}" ${narrow}>${nf0.format(hours)}<tspan font-size="64" font-weight="500" fill="${c('--muted')}" style="font-stretch:100%" dx="18">Std</tspan></text>`
-    : t(P, 410, 150, c('--text'), fmtDur(y.total), narrow);
+    ? `<text x="${P - 6}" y="410" font-size="270" fill="${c('--accent')}" ${narrow}>${nf0.format(hours)}<tspan font-size="64" font-weight="500" fill="${c('--muted')}" style="font-stretch:100%" dx="18">Std</tspan></text>`
+    : t(P, 410, 150, c('--accent'), fmtDur(y.total), narrow);
   const cmp = y.previous == null ? 'gespielt' : (() => {
     const p = pctChange(y.total, y.previous);
-    return Math.abs(p) < 1 ? `gespielt – genauso viel wie ${y.year - 1}` : `gespielt – ${p > 0 ? '+' : '−'}${nf0.format(Math.abs(p))} % gegenüber ${y.year - 1}`;
+    return Math.abs(p) < 1 ? `gespielt, genauso viel wie ${y.year - 1}` : `gespielt, ${p > 0 ? '+' : '−'}${nf0.format(Math.abs(p))} % gegenüber ${y.year - 1}`;
   })();
   out += t(P, 462, 30, c('--text-2'), cmp);
-  // Kennzahlen: ein Strich davor, wie in der Oberfläche
+  // Kennzahlen: ein Rahmen mit Trennlinien, wie die Anzeigefelder der Oberfläche
   const ls = y.longest_session;
   const stats = [['Spieltage', nf0.format(y.active_days)], ['Spiele', nf0.format(y.games)],
     ['Längste Serie', `${y.longest_streak} ${y.longest_streak === 1 ? 'Tag' : 'Tage'}`], ['Längste Sitzung', ls ? fmtDur(ls.seconds) : '–']];
   const bw = (W - 2 * P) / 4;
+  out += `<rect x="${P}" y="506" width="${W - 2 * P}" height="112" fill="${c('--card')}" stroke="${c('--border')}" stroke-width="2"/>`;
   stats.forEach(([label, value], i) => {
     const x = P + i * bw;
-    out += `<rect x="${x}" y="512" width="3" height="96" fill="${c('--border')}"/>`;
-    out += t(x + 20, 536, 22, c('--text-2'), label);
-    out += t(x + 20, 596, 46, c('--text'), short(value, 16), narrow);
+    if (i) out += `<rect x="${x - 1}" y="506" width="2" height="112" fill="${c('--border')}"/>`;
+    out += t(x + 20, 542, 21, c('--muted'), label);
+    out += t(x + 20, 598, 46, c('--text'), short(value, 16), narrow);
   });
   // Top 5
-  out += t(P, 684, 28, c('--text'), `Top ${y.top.length}`, 'font-weight="700" style="font-stretch:112%"');
+  out += t(P, 684, 28, c('--text'), `Top ${y.top.length}`, 'font-weight="600"');
   const maxTop = Math.max(1, ...y.top.map(g => g.seconds));
   y.top.forEach((g, i) => {
     const yy = 712 + i * 60;
     out += t(P, yy + 28, 28, c('--muted'), String(i + 1), 'font-weight="600"');
     out += t(P + 44, yy + 28, 28, c('--text'), short(g.name, 34), 'font-weight="650"');
     out += t(W - P, yy + 28, 26, c('--text-2'), fmtDur(g.seconds), 'text-anchor="end"');
-    out += `<rect x="${P + 44}" y="${yy + 40}" width="${Math.max(6, (W - 2 * P - 44) * g.seconds / maxTop)}" height="6" rx="2" fill="${col(g.slot)}"/>`;
+    out += `<rect x="${P + 44}" y="${yy + 40}" width="${Math.max(6, (W - 2 * P - 44) * g.seconds / maxTop)}" height="6" fill="${col(g.slot)}"/>`;
   });
   // Monate
-  out += t(P, 1062, 28, c('--text'), 'Monat für Monat', 'font-weight="700" style="font-stretch:112%"');
+  out += t(P, 1062, 28, c('--text'), 'Monat für Monat', 'font-weight="600"');
   const maxM = Math.max(1, ...y.months.map(m => m.seconds)), cw = (W - 2 * P) / 12, chartTop = 1086, chartH = 122;
   y.months.forEach((m, i) => {
     const h = m.seconds > 0 ? Math.max(4, chartH * m.seconds / maxM) : 0, x = P + i * cw + cw * 0.18;
-    out += `<rect x="${x}" y="${chartTop}" width="${cw * 0.64}" height="${chartH}" rx="4" fill="${c('--well')}"/>`;
-    if (h) out += `<rect x="${x}" y="${chartTop + chartH - h}" width="${cw * 0.64}" height="${h}" rx="4" fill="${col(m.top && m.top.slot)}"/>`;
+    out += `<rect x="${x}" y="${chartTop}" width="${cw * 0.64}" height="${chartH}" fill="${c('--well')}"/>`;
+    if (h) out += `<rect x="${x}" y="${chartTop + chartH - h}" width="${cw * 0.64}" height="${h}" fill="${col(m.top && m.top.slot)}"/>`;
     out += t(P + i * cw + cw / 2, chartTop + chartH + 32, 21, c('--muted'), MON[i], 'text-anchor="middle"');
   });
   const bm = y.best_month != null ? MON_LONG[y.best_month] : '–', bwd = y.best_weekday != null ? WD_LONG[y.best_weekday] : '–';
@@ -1015,7 +1000,7 @@ async function renderGame(id) {
     <div class="stat-grid">
       <div class="card fact"><div class="label">Gesamt</div><div class="value">${esc(fmtHours(g.seconds))}</div></div>
       <div class="card fact"><div class="label">Sitzungen</div><div class="value">${nf0.format(g.session_count)}</div></div>
-      <div class="card fact"><div class="label">Ø Sitzung</div><div class="value">${esc(fmtDur(g.average))}</div></div>
+      <div class="card fact"><div class="label">Sitzung im Schnitt</div><div class="value">${esc(fmtDur(g.average))}</div></div>
       <div class="card fact"><div class="label">Längste Sitzung</div><div class="value">${esc(fmtDur(g.longest))}</div></div>
       <div class="card fact"><div class="label">Erstes Mal</div><div class="value">${g.first ? esc(fmtDateShort(g.first)) : '–'}</div></div>
       <div class="card fact"><div class="label">Zuletzt</div><div class="value">${g.last ? esc(fmtDateShort(g.last)) : '–'}</div></div>
@@ -1356,8 +1341,8 @@ function compareChart(el, games) {
     const name = g.name.length > 28 ? g.name.slice(0, 27) + '…' : g.name;
     svg += `<g class="cmp-row" data-i="${i}"><rect class="hit" x="0" y="${y}" width="${W}" height="${row}" fill="transparent"/>
       <text x="${labelW - 10}" y="${y + row / 2 + 4}" text-anchor="end" class="axis">${esc(name)}</text>
-      <rect x="${labelW}" y="${y + 5}" width="${wa}" height="11" rx="3" fill="var(--accent)"/>
-      <rect x="${labelW}" y="${y + 18}" width="${wb}" height="11" rx="3" fill="var(--s-other)"/>
+      <rect x="${labelW}" y="${y + 5}" width="${wa}" height="11" fill="var(--accent)"/>
+      <rect x="${labelW}" y="${y + 18}" width="${wb}" height="11" fill="var(--s-other)"/>
       ${g.a ? `<text x="${labelW + wa + 6}" y="${y + 14}" class="axis">${esc(fmtHours(g.a))}</text>` : ''}
       ${g.b ? `<text x="${labelW + wb + 6}" y="${y + 27}" class="axis">${esc(fmtHours(g.b))}</text>` : ''}</g>`;
   });
@@ -1414,7 +1399,7 @@ async function renderCompare() {
       ${kpi('Spielzeit', A.total, B.total, c.diff.total, c.diff.pct, fmtDur)}
       ${kpi('Sitzungen', A.sessions, B.sessions, A.sessions - B.sessions, pctOf(A.sessions, B.sessions), num)}
       ${kpi('Spieltage', A.play_days, B.play_days, A.play_days - B.play_days, pctOf(A.play_days, B.play_days), num)}
-      ${kpi('Ø pro Spieltag', A.per_play_day, B.per_play_day, A.per_play_day - B.per_play_day, pctOf(A.per_play_day, B.per_play_day), fmtDur)}
+      ${kpi('Im Schnitt pro Spieltag', A.per_play_day, B.per_play_day, A.per_play_day - B.per_play_day, pctOf(A.per_play_day, B.per_play_day), fmtDur)}
     </div>
     <div class="card"><div class="card-head"><h2>Spiele im Vergleich</h2><div class="meta"><span class="swatch" style="background:var(--accent)"></span>${esc(r.la)}&emsp;<span class="swatch" style="background:var(--s-other)"></span>${esc(r.lb)}</div></div>
       ${c.games.length ? `<div class="chart" id="chart-compare"></div>

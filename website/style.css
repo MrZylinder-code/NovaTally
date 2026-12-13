@@ -1,5 +1,6 @@
-/* NovaTally – Webseite. Farben, Schrift und Zählwerk wie in der App (dotnet/NovaTally.Server/web/app.css), dunkel.
-   Keine Karten, keine Verläufe: Text steht frei, ein Strich markiert Einträge, Flächen gibt es nur für Bilder und Knöpfe. */
+/* NovaTally – Webseite. Farben, Schrift und die orange Zeitanzeige wie in der App
+   (dotnet/NovaTally.Server/web/app.css), dunkel. Keine Karten, keine Verläufe: Text steht frei, ein Strich markiert
+   Einträge, Flächen gibt es nur für Bilder und Knöpfe. Signalorange gehört der laufenden Zeit, den Links und dem Knopf. */
 @font-face {
   font-family: "Saira"; font-style: normal; font-weight: 100 900; font-stretch: 50% 125%; font-display: swap;
   src: url("fonts/saira-latin.woff2") format("woff2");
@@ -7,37 +8,37 @@
 
 :root {
   color-scheme: dark;
-  --bg: #10131c;
-  --well: #090b12;
-  --panel: #1f2433;
-  --control: #293044;
-  --line: #2b3246;
-  --text: #eef0f6;
-  --text-2: #b7bdcf;
-  --muted: #8c94ab;
-  --accent: #6ba6f8;
-  --accent-fill: #2f6bd6;
+  --bg: #15181b;          /* Graphit */
+  --panel: #22272c;
+  --line: #3d454c;
+  --text: #e9ecee;
+  --text-2: #b8c0c7;
+  --muted: #8b959e;
+  --accent: #f5894a;      /* Signalorange */
+  --accent-fill: #f0763a;
+  --accent-ink: #1b1f23;  /* Schrift auf --accent-fill */
   --warn: #fab219;
   --font: "Saira", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--font); font-stretch: 108%; -webkit-font-smoothing: antialiased; }
 img { max-width: 100%; height: auto; display: block; }
 a { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 a:hover { color: var(--text); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
-code { background: var(--panel); padding: 1px 6px; border-radius: 4px; font-size: .92em; }
+code { background: var(--panel); padding: 1px 6px; border-radius: 2px; font-size: .92em; }
 em { font-style: normal; color: var(--text); }
 h1, h2, h3, h4 { margin: 0; }
-h1, h2, h3 { font-weight: 800; font-stretch: 125%; letter-spacing: -.015em; text-wrap: balance; }
+h1, h2, h3 { font-weight: 700; text-wrap: balance; }
+h1, h2, h3, .logo, .dl-main strong { font-stretch: 100%; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 32px; }
 .small { color: var(--muted); font-size: 15px; }
 
 /* Kopfzeile */
 .top-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 22px; padding-bottom: 22px; }
-.logo { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 800; font-stretch: 125%; font-size: 17px; letter-spacing: -.01em; text-decoration: none; }
+.logo { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 17px; text-decoration: none; }
 .logo img { border-radius: 7px; }
 .top-nav { display: flex; gap: 26px; align-items: center; font-size: 16px; }
 .top-nav a { color: var(--text-2); text-decoration: none; }
@@ -45,24 +46,19 @@ h1, h2, h3 { font-weight: 800; font-stretch: 125%; letter-spacing: -.015em; text
 
 /* Einstieg */
 .hero { padding-top: 56px; }
-.hero h1 { font-size: clamp(38px, 6.4vw, 86px); line-height: 1; max-width: 13.5em; }
+.hero h1 { font-size: clamp(40px, 6.8vw, 92px); line-height: .98; max-width: 13.5em; }
 .hero-count { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 36px; align-items: center; margin: 44px 0 36px; }
-/* Das Zählwerk: jede Ziffer in ihrer eigenen Zelle; ändert sie sich, rollt sie nach */
-.counter { display: flex; align-items: center; gap: 5px; font-size: clamp(54px, 8vw, 104px); line-height: 1; font-weight: 600; font-stretch: 72%; font-variant-numeric: tabular-nums; }
-.counter b { display: block; overflow: hidden; background: var(--well); border-radius: 8px; font-weight: inherit; }
-.counter b span { display: block; min-width: .68em; padding: .13em .15em .07em; text-align: center; }
-.counter i { font-style: normal; color: var(--muted); }
-.counter b.roll span { animation: roll .26s cubic-bezier(.2, .7, .3, 1); }
-@keyframes roll { from { transform: translateY(42%); opacity: .25; } to { transform: none; opacity: 1; } }
+/* Die laufende Zeit, wie in der App: schmale Ziffern in Signalorange */
+.counter { color: var(--accent); font-size: clamp(64px, 10vw, 128px); line-height: 1; font-weight: 500; font-stretch: 62%; font-variant-numeric: tabular-nums; }
 .lead { margin: 0; max-width: 34em; color: var(--text-2); font-size: 19px; }
 .cta { display: flex; gap: 14px 28px; flex-wrap: wrap; align-items: center; }
 .btn {
-  display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 7px;
-  background: var(--accent-fill); color: #fff; font-weight: 700; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 3px;
+  background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; text-decoration: none;
 }
-.btn:hover { color: #fff; filter: brightness(1.12); }
+.btn:hover { color: var(--accent-ink); filter: brightness(1.12); }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.shot { display: block; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.shot { display: block; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); }
 .hero-shot { margin-top: 56px; }
 .launchers { margin: 28px 0 0; color: var(--muted); font-size: 17px; max-width: 60em; }
 .launchers b { color: var(--text-2); font-weight: 500; }
@@ -84,8 +80,8 @@ h2 { font-size: clamp(28px, 3.6vw, 46px); line-height: 1.05; margin-bottom: 14px
 .shots figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
 
 /* Download */
-.dl-main { display: flex; align-items: center; justify-content: space-between; gap: 20px 40px; flex-wrap: wrap; margin-top: 36px; padding: 28px 32px; border-radius: 10px; background: var(--panel); }
-.dl-main strong { display: block; font-size: 24px; font-weight: 800; font-stretch: 125%; letter-spacing: -.01em; }
+.dl-main { display: flex; align-items: center; justify-content: space-between; gap: 20px 40px; flex-wrap: wrap; margin-top: 36px; padding: 28px 32px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.dl-main strong { display: block; font-size: 24px; font-weight: 700; }
 .dl-main span { color: var(--text-2); font-size: 16px; }
 .dl-list { list-style: none; margin: 0 0 32px; padding: 0; }
 .dl-list li { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 4px 32px; padding: 18px 32px; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 16px; }
@@ -128,24 +124,4 @@ details p { margin: 0 0 20px; color: var(--text-2); }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .counter b.roll span { animation: none; }
 }
-
-/* ===== Entwurf B „Werkbank“: Graphit und Signalorange, kantig, Zeit als orange Anzeige ===== */
-:root {
-  --bg: #15181b; --well: #0f1113; --panel: #22272c; --control: #2d343a; --line: #3d454c;
-  --text: #e9ecee; --text-2: #b8c0c7; --muted: #8b959e; --accent: #f5894a; --accent-fill: #f0763a;
-}
-body { font-stretch: 108%; }
-h1, h2, h3, .logo, .dl-main strong { font-stretch: 100%; font-weight: 700; letter-spacing: 0; }
-.hero h1 { font-size: clamp(40px, 6.8vw, 92px); line-height: .98; }
-.counter { color: var(--accent); gap: 0; font-stretch: 62%; font-weight: 500; font-size: clamp(64px, 10vw, 128px); }
-.counter b { background: none; border-radius: 0; }
-.counter b span { min-width: .5em; padding: 0; }
-.counter i { color: inherit; padding: 0 .04em; }
-.btn { color: #1b1f23; border-radius: 3px; }
-.btn:hover { color: #1b1f23; }
-.shot { border-radius: 3px; }
-.dl-main { border-radius: 3px; border: 1px solid var(--line); }
-code { border-radius: 2px; }
-.counter b.roll span { animation: none; }
