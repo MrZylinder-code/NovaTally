@@ -19,6 +19,8 @@
     <EmbeddedResource Include="web\app.css" Link="web\app.css" LogicalName="web/app.css" />
     <EmbeddedResource Include="web\app.js" Link="web\app.js" LogicalName="web/app.js" />
     <EmbeddedResource Include="web\icon.ico" Link="web\icon.ico" LogicalName="web/icon.ico" />
+    <EmbeddedResource Include="web\fonts\archivo-latin.woff2" Link="web\fonts\archivo-latin.woff2" LogicalName="web/fonts/archivo-latin.woff2" />
+    <EmbeddedResource Include="web\fonts\archivo-latin-ext.woff2" Link="web\fonts\archivo-latin-ext.woff2" LogicalName="web/fonts/archivo-latin-ext.woff2" />
   </ItemGroup>
 
   <ItemGroup>

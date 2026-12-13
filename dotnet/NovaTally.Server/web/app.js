@@ -74,6 +74,10 @@ function fmtClock(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+/** Zählwerk für „Jetzt im Spiel“: jede Ziffer in einer eigenen Zelle; der Text bleibt „0:47:00“. */
+function counterHtml(sec) {
+  return [...fmtClock(sec)].map(ch => (ch === ':' ? '<i>:</i>' : `<b><span>${ch}</span></b>`)).join('');
+}
 function pad(n) { return String(n).padStart(2, '0'); }
 function parseDay(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
 function fmtDay(date, withYear) {
@@ -113,8 +117,7 @@ function initials(name) {
   return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase();
 }
 function placeholderStyle(name) {
-  const h = hashStr(name) % 360, h2 = (h + 50) % 360;
-  return `background: linear-gradient(135deg, hsl(${h} 62% 46%), hsl(${h2} 58% 24%))`;
+  return `background: oklch(45% 0.12 ${hashStr(name) % 360})`;  // gleiche Helligkeit für jeden Farbton: Weiß bleibt lesbar
 }
 function steamUrl(game) {
   return game && game.appid && /^\d+$/.test(String(game.appid))
@@ -136,7 +139,7 @@ function artLayers(game, withIcon = true) {
 }
 /** Cover mit Platzhalter darunter – fällt das Bild aus, bleibt der Platzhalter sichtbar. */
 function coverHtml(game, cls = '') {
-  return `<div class="cover ${cls}"><div class="ph" style="${placeholderStyle(game.name)}">${esc(initials(game.name))}</div>` +
+  return `<div class="cover ${cls}"><div class="ph" style="${placeholderStyle(game.name)}"><span class="full">${esc(game.name)}</span><span class="ini">${esc(initials(game.name))}</span></div>` +
     artLayers(game) + '</div>';
 }
 /** Unscharfer Hintergrund: Ein Symbol wird groß und verwischt zur Farbfläche. */
@@ -450,7 +453,19 @@ function applyTheme(theme) {
   }
 }
 function tickTimers() {
-  for (const el of $$('[data-since]')) el.textContent = fmtClock(nowSec() - Number(el.dataset.since));
+  for (const el of $$('[data-since]')) {
+    const sec = nowSec() - Number(el.dataset.since), text = fmtClock(sec);
+    if (el.textContent === text) continue;
+    if (!el.classList.contains('now-timer')) { el.textContent = text; continue; }
+    if (el.textContent.length !== text.length) { el.innerHTML = counterHtml(sec); continue; }
+    [...el.children].forEach((cell, i) => {  // nur die Ziffern anfassen, die sich ändern – die rollen dann nach
+      if (cell.textContent === text[i]) return;
+      cell.firstChild.textContent = text[i];
+      cell.classList.remove('roll');
+      void cell.offsetWidth;
+      cell.classList.add('roll');
+    });
+  }
 }
 
 /* ================================================================ Router */
@@ -496,14 +511,14 @@ function renderNowCard(el) {
     el.innerHTML = `${bgHtml(run)}<div class="now-inner">${coverHtml(run)}<div class="now-text">
       <div class="now-label"><span class="live"></span>Jetzt im Spiel</div>
       <a class="now-name" href="#/spiele/${run.id}">${esc(run.name)}</a>
-      <div class="now-timer" data-since="${run.start}">${fmtClock(nowSec() - run.start)}</div>
+      <div class="now-timer" role="timer" aria-label="Spielzeit dieser Sitzung" data-since="${run.start}">${counterHtml(nowSec() - run.start)}</div>
       <div class="now-sub">gestartet um ${fmtTime(run.start)} Uhr</div>${more}</div></div>`;
   } else if (s.last) {
     const l = s.last;
     el.innerHTML = `${bgHtml(l)}<div class="now-inner">${coverHtml(l)}<div class="now-text">
       <div class="now-label">Zuletzt gespielt</div>
       <a class="now-name" href="#/spiele/${l.id}">${esc(l.name)}</a>
-      <div class="now-sub">${esc(relDay(l.end))} · ${fmtTime(l.start)}–${fmtTime(l.end)} Uhr · ${esc(fmtDur(l.end - l.start))}</div>
+      <div class="now-sub">${esc(relDay(l.end))}, ${fmtTime(l.start)}–${fmtTime(l.end)} Uhr, ${esc(fmtDur(l.end - l.start))}</div>
       <div class="now-sub">${s.paused ? 'Tracking ist pausiert.' : 'Starte ein Spiel – es wird automatisch erkannt.'}</div></div></div>`;
   } else {
     el.innerHTML = `<div class="now-inner"><div class="now-text">
@@ -529,7 +544,7 @@ async function renderOverview() {
   main.innerHTML = `<div class="page">
     <div class="page-head"><div><h1>Übersicht</h1><div class="sub">${esc(fmtDay(today, true))}</div></div>
       <a class="btn small ghost" href="#/jahr" id="open-yearly">Jahresrückblick</a></div>
-    ${s.tracker_note ? `<div class="banner">ℹ️ ${esc(s.tracker_note)}</div>` : ''}
+    ${s.tracker_note ? `<div class="banner">${esc(s.tracker_note)}</div>` : ''}
     ${yearly && yearly.due ? yearlyTeaserHtml(yearly) : ''}
     ${weekly && weekly.due ? weeklyHtml(weekly) : ''}
     <div class="hero">
@@ -545,13 +560,13 @@ async function renderOverview() {
     <div class="facts">
       <div class="card fact"><div class="label">Aktuelle Serie</div><div class="value">${o.streak.current} ${o.streak.current === 1 ? 'Tag' : 'Tage'}</div><div class="hint">am Stück gespielt</div></div>
       <div class="card fact"><div class="label">Längste Serie</div><div class="value">${o.streak.longest} ${o.streak.longest === 1 ? 'Tag' : 'Tage'}</div><div class="hint">Rekord</div></div>
-      <div class="card fact"><div class="label">Längste Sitzung</div><div class="value">${longest ? esc(fmtDur(longest.seconds)) : '–'}</div><div class="hint">${longest ? esc(longest.game.name) + ' · ' + esc(fmtDate(longest.start)) : '&nbsp;'}</div></div>
+      <div class="card fact"><div class="label">Längste Sitzung</div><div class="value">${longest ? esc(fmtDur(longest.seconds)) : '–'}</div><div class="hint">${longest ? esc(longest.game.name) + ', ' + esc(fmtDate(longest.start)) : '&nbsp;'}</div></div>
       <div class="card fact"><div class="label">Spiele</div><div class="value">${nf0.format(o.games)}</div><div class="hint">mit Spielzeit</div></div>
       <div class="card fact"><div class="label">Sitzungen</div><div class="value">${nf0.format(o.sessions)}</div><div class="hint">insgesamt</div></div>
     </div>
     <div class="toolbar">
       <div class="seg" id="range">${RANGES.map(([v, l]) => `<button data-v="${v}" class="${String(o.range) === v ? 'active' : ''}">${l}</button>`).join('')}</div>
-      <div class="meta">${esc(fmtDur(o.range_total))} im Zeitraum · an ${o.active_days} von ${o.range_days} Tagen gespielt · Ø ${esc(fmtDur(o.range_total / Math.max(1, o.range_days)))} pro Tag</div>
+      <div class="meta">${esc(fmtDur(o.range_total))} im Zeitraum, an ${o.active_days} von ${o.range_days} Tagen gespielt, Ø ${esc(fmtDur(o.range_total / Math.max(1, o.range_days)))} pro Tag</div>
     </div>
     <div class="card">
       <div class="card-head"><h2>Spielzeit-Verlauf</h2><div class="meta">${{ day: 'pro Tag', week: 'pro Woche', month: 'pro Monat' }[o.history.unit]}</div></div>
@@ -627,7 +642,7 @@ function weeklyHtml(w) {
       <div class="sub">${esc(range)}</div>
       <div class="weekly-total">${kpiHtml(w.total)}</div>
       <div class="weekly-cmp">${cmp}</div>
-      <div class="sub">an ${w.active_days} von 7 Tagen gespielt · ${w.games} ${w.games === 1 ? 'Spiel' : 'Spiele'}</div>
+      <div class="sub">an ${w.active_days} von 7 Tagen gespielt, ${w.games} ${w.games === 1 ? 'Spiel' : 'Spiele'}</div>
     </div>
     <div class="weekly-days" aria-label="Spielzeit pro Tag">${days}</div>
     <div class="weekly-top"><div class="weekly-label">Top ${w.top.length}</div><div class="top-list">${top}</div></div>
@@ -667,7 +682,7 @@ function goalsCardHtml(w) {
     if (g.goal) rows.push(`<div class="goal-row"><div class="goal-name">${name}<span class="goal-kind">Ziel</span></div>${targetHtml(g.seconds, g.goal, g.goal_done)}</div>`);
   }
   return `<div class="card" id="goals-card"><div class="card-head"><h2>Ziele und Limits</h2>
-    <div class="meta">diese Woche, ${esc(fmtDay(parseDay(w.week)))} – ${esc(fmtDay(parseDay(w.end)))} · <a href="#/einstellungen" class="link">ändern</a></div></div>
+    <div class="meta">diese Woche, ${esc(fmtDay(parseDay(w.week)))} – ${esc(fmtDay(parseDay(w.end)))} <a href="#/einstellungen" class="link">Ziele ändern</a></div></div>
     <div class="goal-list">${rows.join('')}</div></div>`;
 }
 /** „2,5“ oder „2.5“ Stunden → Sekunden (auf Minuten gerundet); leer → 0 (aus); ungültig → NaN. */
@@ -685,10 +700,9 @@ function hoursValue(sec) { return sec ? String(Math.round(sec / 3600 * 10000) / 
 function yearlyTeaserHtml(y) {
   const best = y.top[0];
   return `<div class="card yearly-teaser" id="yearly-teaser">
-    <div class="yt-icon" aria-hidden="true">${y.year}</div>
-    <div class="yt-text"><div class="weekly-label">Jahresrückblick</div>
+    <div class="yt-text">
       <div class="yt-title">Dein Spielejahr ${y.year} ist da</div>
-      <div class="sub">${esc(fmtDur(y.total))} gespielt · ${y.games} ${y.games === 1 ? 'Spiel' : 'Spiele'}${best ? ' · Nr. 1: ' + esc(best.name) : ''}</div></div>
+      <div class="sub">${esc(fmtDur(y.total))} in ${y.games} ${y.games === 1 ? 'Spiel' : 'Spielen'}${best ? ', am meisten ' + esc(best.name) : ''}</div></div>
     <a class="btn primary" href="#/jahr/${y.year}" id="yearly-open">Ansehen</a>
     <button class="icon-btn" id="yearly-close" title="Hinweis schließen" aria-label="Hinweis schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>`;
@@ -744,7 +758,7 @@ async function renderYear(arg) {
       </div>
     </div>
     <div class="facts">
-      <div class="card fact"><div class="label">Längste Sitzung</div><div class="value">${ls ? esc(fmtDur(ls.seconds)) : '–'}</div><div class="hint">${ls ? esc(ls.game.name) + ' · ' + esc(fmtDate(ls.start, true)) : '&nbsp;'}</div></div>
+      <div class="card fact"><div class="label">Längste Sitzung</div><div class="value">${ls ? esc(fmtDur(ls.seconds)) : '–'}</div><div class="hint">${ls ? esc(ls.game.name) + ', ' + esc(fmtDate(ls.start, true)) : '&nbsp;'}</div></div>
       <div class="card fact"><div class="label">Längste Serie</div><div class="value">${y.longest_streak} ${y.longest_streak === 1 ? 'Tag' : 'Tage'}</div><div class="hint">am Stück gespielt</div></div>
       <div class="card fact"><div class="label">Aktivster Monat</div><div class="value">${bestMonth ? MON_LONG[y.best_month] : '–'}</div><div class="hint">${bestMonth ? esc(fmtDur(bestMonth.seconds)) : '&nbsp;'}</div></div>
       <div class="card fact"><div class="label">Aktivster Wochentag</div><div class="value">${y.best_weekday != null ? WD_LONG[y.best_weekday] : '–'}</div><div class="hint">${y.best_weekday != null ? esc(fmtDur(y.weekdays[y.best_weekday])) + ' insgesamt' : '&nbsp;'}</div></div>
@@ -758,7 +772,7 @@ async function renderYear(arg) {
         <div class="chart" id="chart-year"></div></div>
     </div>
     <div class="card"><div class="card-head"><h2>Neu entdeckt</h2><div class="meta">${y.discovered.length} ${y.discovered.length === 1 ? 'Spiel' : 'Spiele'} zum ersten Mal gespielt</div></div>
-      ${y.discovered.length ? `<div class="year-new">${y.discovered.map(g => `<a class="year-new-item" href="#/spiele/${g.id}">${coverHtml(g, 'thumb')}<div style="min-width:0"><div class="name">${esc(g.name)}</div><div class="d">ab ${esc(fmtDateShort(g.first))} · ${esc(fmtDur(g.seconds))}</div></div></a>`).join('')}</div>`
+      ${y.discovered.length ? `<div class="year-new">${y.discovered.map(g => `<a class="year-new-item" href="#/spiele/${g.id}">${coverHtml(g, 'thumb')}<div style="min-width:0"><div class="name">${esc(g.name)}</div><div class="d">ab ${esc(fmtDateShort(g.first))}, ${esc(fmtDur(g.seconds))}</div></div></a>`).join('')}</div>`
         : '<div class="empty">Keine neuen Spiele in diesem Jahr.</div>'}
     </div>` : `<div class="card empty">${y.year} hast du (noch) nicht gespielt.</div>`}
   </div>`;
@@ -802,65 +816,83 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/** Der Rückblick als eigenständiges SVG (feste Farben des aktuellen Designs, keine Bilder) – Grundlage für das PNG. */
-function yearPosterSvg(y) {
+/** Der Rückblick als eigenständiges SVG (feste Farben des aktuellen Designs, keine Bilder) – Grundlage für das PNG.
+ *  Ein SVG als Bild darf nichts nachladen; die Schrift steckt deshalb als data:-URL darin (fontCss). */
+function yearPosterSvg(y, fontCss = '') {
   const cs = getComputedStyle(document.documentElement);
   const c = n => cs.getPropertyValue(n).trim() || '#888';
   const col = slot => c(slot ? `--s${slot}` : '--s-other');
   const W = 1080, H = 1350, P = 72;
-  const font = 'font-family="Segoe UI, system-ui, -apple-system, sans-serif"';
+  const font = 'font-family="Archivo, Segoe UI, system-ui, -apple-system, sans-serif"';
+  const wide = 'font-weight="800" style="font-stretch:125%"', narrow = 'font-weight="600" style="font-stretch:72%"';
   const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
   const t = (x, yy, size, fill, text, extra = '') => `<text x="${x}" y="${yy}" font-size="${size}" fill="${fill}" ${extra}>${esc(text)}</text>`;
   let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ${font}>
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c('--accent')}" stop-opacity=".28"/><stop offset=".55" stop-color="${c('--bg')}" stop-opacity="0"/></linearGradient></defs>
-    <rect width="${W}" height="${H}" fill="${c('--bg')}"/><rect width="${W}" height="${H}" fill="url(#g)"/>`;
-  out += t(P, 110, 26, c('--accent'), 'NOVATALLY · JAHRESRÜCKBLICK', 'font-weight="700" letter-spacing="3"');
-  out += t(P, 190, 64, c('--text'), `Dein Spielejahr ${y.year}`, 'font-weight="700"');
+    <style>${fontCss}</style><rect width="${W}" height="${H}" fill="${c('--bg')}"/>`;
+  out += t(P, 112, 26, c('--text-2'), 'NovaTally', wide);
+  out += t(P, 186, 58, c('--text'), `Dein Spielejahr ${y.year}`, wide);
   const hours = Math.floor(y.total / 3600);
-  out += t(P, 320, 120, c('--text'), hours >= 1 ? `${nf0.format(hours)} Std` : fmtDur(y.total), 'font-weight="800"');
+  out += hours >= 1
+    ? `<text x="${P - 6}" y="410" font-size="250" fill="${c('--text')}" ${narrow}>${nf0.format(hours)}<tspan font-size="64" font-weight="500" fill="${c('--muted')}" style="font-stretch:100%" dx="18">Std</tspan></text>`
+    : t(P, 410, 150, c('--text'), fmtDur(y.total), narrow);
   const cmp = y.previous == null ? 'gespielt' : (() => {
     const p = pctChange(y.total, y.previous);
     return Math.abs(p) < 1 ? `gespielt – genauso viel wie ${y.year - 1}` : `gespielt – ${p > 0 ? '+' : '−'}${nf0.format(Math.abs(p))} % gegenüber ${y.year - 1}`;
   })();
-  out += t(P, 372, 30, c('--text-2'), cmp);
-  // Kennzahlen
+  out += t(P, 462, 30, c('--text-2'), cmp);
+  // Kennzahlen: ein Strich davor, wie in der Oberfläche
   const ls = y.longest_session;
   const stats = [['Spieltage', nf0.format(y.active_days)], ['Spiele', nf0.format(y.games)],
     ['Längste Serie', `${y.longest_streak} ${y.longest_streak === 1 ? 'Tag' : 'Tage'}`], ['Längste Sitzung', ls ? fmtDur(ls.seconds) : '–']];
-  const bw = (W - 2 * P - 3 * 20) / 4;
+  const bw = (W - 2 * P) / 4;
   stats.forEach(([label, value], i) => {
-    const x = P + i * (bw + 20);
-    out += `<rect x="${x}" y="420" width="${bw}" height="120" rx="18" fill="${c('--card')}" stroke="${c('--border')}"/>`;
-    out += t(x + 22, 462, 22, c('--muted'), label);
-    out += t(x + 22, 512, value.length > 9 ? 26 : 34, c('--text'), short(value, 14), 'font-weight="700"');
+    const x = P + i * bw;
+    out += `<rect x="${x}" y="512" width="3" height="96" fill="${c('--border')}"/>`;
+    out += t(x + 20, 536, 22, c('--text-2'), label);
+    out += t(x + 20, 596, 46, c('--text'), short(value, 16), narrow);
   });
   // Top 5
-  out += t(P, 610, 26, c('--muted'), `TOP ${y.top.length}`, 'font-weight="700" letter-spacing="2"');
+  out += t(P, 684, 28, c('--text'), `Top ${y.top.length}`, 'font-weight="700" style="font-stretch:112%"');
   const maxTop = Math.max(1, ...y.top.map(g => g.seconds));
   y.top.forEach((g, i) => {
-    const yy = 650 + i * 62;
-    out += t(P, yy + 28, 30, c('--muted'), String(i + 1), 'font-weight="700"');
-    out += t(P + 44, yy + 28, 30, c('--text'), short(g.name, 34), 'font-weight="600"');
-    out += t(W - P, yy + 28, 28, c('--text-2'), fmtDur(g.seconds), 'text-anchor="end"');
-    out += `<rect x="${P + 44}" y="${yy + 40}" width="${Math.max(6, (W - 2 * P - 44) * g.seconds / maxTop)}" height="8" rx="4" fill="${col(g.slot)}"/>`;
+    const yy = 712 + i * 60;
+    out += t(P, yy + 28, 28, c('--muted'), String(i + 1), 'font-weight="600"');
+    out += t(P + 44, yy + 28, 28, c('--text'), short(g.name, 34), 'font-weight="650"');
+    out += t(W - P, yy + 28, 26, c('--text-2'), fmtDur(g.seconds), 'text-anchor="end"');
+    out += `<rect x="${P + 44}" y="${yy + 40}" width="${Math.max(6, (W - 2 * P - 44) * g.seconds / maxTop)}" height="6" rx="2" fill="${col(g.slot)}"/>`;
   });
   // Monate
-  out += t(P, 1000, 26, c('--muted'), 'MONAT FÜR MONAT', 'font-weight="700" letter-spacing="2"');
-  const maxM = Math.max(1, ...y.months.map(m => m.seconds)), cw = (W - 2 * P) / 12, chartTop = 1025, chartH = 150;
+  out += t(P, 1062, 28, c('--text'), 'Monat für Monat', 'font-weight="700" style="font-stretch:112%"');
+  const maxM = Math.max(1, ...y.months.map(m => m.seconds)), cw = (W - 2 * P) / 12, chartTop = 1086, chartH = 122;
   y.months.forEach((m, i) => {
     const h = m.seconds > 0 ? Math.max(4, chartH * m.seconds / maxM) : 0, x = P + i * cw + cw * 0.18;
-    out += `<rect x="${x}" y="${chartTop}" width="${cw * 0.64}" height="${chartH}" rx="8" fill="${c('--card-2')}"/>`;
-    if (h) out += `<rect x="${x}" y="${chartTop + chartH - h}" width="${cw * 0.64}" height="${h}" rx="8" fill="${col(m.top && m.top.slot)}"/>`;
-    out += t(P + i * cw + cw / 2, chartTop + chartH + 34, 22, c('--muted'), MON[i], 'text-anchor="middle"');
+    out += `<rect x="${x}" y="${chartTop}" width="${cw * 0.64}" height="${chartH}" rx="4" fill="${c('--well')}"/>`;
+    if (h) out += `<rect x="${x}" y="${chartTop + chartH - h}" width="${cw * 0.64}" height="${h}" rx="4" fill="${col(m.top && m.top.slot)}"/>`;
+    out += t(P + i * cw + cw / 2, chartTop + chartH + 32, 21, c('--muted'), MON[i], 'text-anchor="middle"');
   });
   const bm = y.best_month != null ? MON_LONG[y.best_month] : '–', bwd = y.best_weekday != null ? WD_LONG[y.best_weekday] : '–';
-  out += t(P, 1285, 26, c('--text-2'), `Aktivster Monat: ${bm} · Lieblingstag: ${bwd} · Neu entdeckt: ${y.discovered.length}`);
+  out += t(P, 1300, 24, c('--text-2'), `Aktivster Monat ${bm}, Lieblingstag ${bwd}, neu entdeckt: ${y.discovered.length} ${y.discovered.length === 1 ? 'Spiel' : 'Spiele'}`);
   return out + '</svg>';
+}
+
+/** Die Schrift als @font-face mit data:-URL; fällt sie aus, nimmt das Bild die Systemschrift. */
+let posterFontCss = null;
+async function posterFont() {
+  if (posterFontCss != null) return posterFontCss;
+  try {
+    const buf = new Uint8Array(await (await fetch('/fonts/archivo-latin.woff2')).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    posterFontCss = `@font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`;
+  } catch (e) {
+    posterFontCss = '';
+  }
+  return posterFontCss;
 }
 
 /** SVG → Canvas → PNG, alles im Browser. */
 async function yearPosterBlob(y) {
-  const url = URL.createObjectURL(new Blob([yearPosterSvg(y)], { type: 'image/svg+xml' }));
+  const url = URL.createObjectURL(new Blob([yearPosterSvg(y, await posterFont())], { type: 'image/svg+xml' }));
   try {
     const img = await new Promise((ok, bad) => {
       const i = new Image();
@@ -895,7 +927,7 @@ function euroValue(v) { return v == null ? '' : String(Math.round(v * 100) / 100
 function priceRank(g) { return g.price == null ? 2 : g.price_per_hour == null ? 1 : 0; }
 function priceTagHtml(g) {
   if (g.price == null) return '';
-  const v = g.price === 0 ? 'kostenlos' : g.price_per_hour == null ? `${fmtEuro(g.price)} · unter 1 Std gespielt` : `${fmtEuro(g.price_per_hour)} pro Std`;
+  const v = g.price === 0 ? 'kostenlos' : g.price_per_hour == null ? `${fmtEuro(g.price)}, unter 1 Std gespielt` : `${fmtEuro(g.price_per_hour)} pro Std`;
   return `<div class="price-tag" title="Kaufpreis ${esc(fmtEuro(g.price))}">${esc(v)}</div>`;
 }
 /* Status pro Spiel (2.1) – ohne Status: keine Plakette */
@@ -908,7 +940,7 @@ async function renderGames() {
   if (!isCurrent(key)) return;
   const steamOnly = games.filter(g => !g.seconds && g.prior).length;
   main.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'}${steamOnly ? ` · davon ${steamOnly} nur mit Steam-Zeit von vorher` : ''}</div></div>
+    <div class="page-head"><div><h1>Spiele</h1><div class="sub">${games.length} ${games.length === 1 ? 'Spiel' : 'Spiele'}${steamOnly ? `, davon ${steamOnly} nur mit Steam-Zeit von vorher` : ''}</div></div>
       <div class="games-tools">
         <input class="input" id="search" type="search" placeholder="Spiel suchen …" value="${esc(state.gamesQuery)}">
         <select class="input status-filter" id="status-filter" aria-label="Nach Status filtern">${[['all', 'Alle Status']].concat(STATUS_ORDER.map(v => [v, STATUS[v]]), [['none', 'Ohne Status']])
@@ -970,7 +1002,7 @@ async function renderGame(id) {
       <div class="detail-info">
         <div><span class="badge">${esc(SOURCE_LABELS[g.source] || g.source || 'Unbekannt')}</span>${g.ignored ? ' <span class="badge">ausgeschlossen</span>' : ''} ${statusBadge(g.status)}</div>
         <h1>${esc(g.name)}</h1>
-        <div class="muted">${g.session_count || !g.prior ? `${esc(fmtDur(g.seconds))} gespielt · zuletzt ${esc(relDay(g.last))}` : `Noch nicht mit NovaTally gespielt · ${esc(fmtHours(g.prior.seconds))} auf Steam von vorher`}</div>
+        <div class="muted">${g.session_count || !g.prior ? `${esc(fmtDur(g.seconds))} gespielt, zuletzt ${esc(relDay(g.last))}` : `Noch nicht mit NovaTally gespielt, ${esc(fmtHours(g.prior.seconds))} auf Steam von vorher`}</div>
         <div class="detail-actions">
           <button class="btn small" id="btn-rename">Umbenennen</button>
           <button class="btn small" id="btn-cover">Bild ändern</button>
@@ -994,7 +1026,7 @@ async function renderGame(id) {
     ${priceCardHtml(g)}
     ${countCardHtml(g)}
     <div class="card"><div class="card-head"><h2>Spielzeit pro Monat</h2><div class="meta">letzte 12 Monate</div></div><div class="chart" id="chart-months"></div></div>
-    <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt · <button class="btn small ghost" id="btn-add-session">Sitzung nachtragen</button></div></div>
+    <div class="card"><div class="card-head"><h2>Sitzungen</h2><div class="meta">${g.session_count} insgesamt <button class="btn small ghost" id="btn-add-session">Sitzung nachtragen</button></div></div>
       ${g.sessions_list.length ? `<table class="table"><thead><tr><th>Datum</th><th>Uhrzeit</th><th class="r">Dauer</th><th class="act"></th></tr></thead><tbody>
       ${g.sessions_list.map(s => `<tr><td>${esc(fmtDate(s.start, true))}</td><td>${fmtTime(s.start)} – ${s.open ? '<span class="live-tag">läuft</span>' : fmtTime(s.end)}</td>
         <td class="r">${esc(fmtDur(s.end - s.start))}</td>
@@ -1082,7 +1114,7 @@ function gameGoalsHtml(g) {
   const prog = [];
   if (g.weekly_limit) prog.push(`<div class="goal-row"><div class="goal-name"><span class="goal-kind">Limit</span></div>${limitHtml(g.week_seconds, g.weekly_limit, g.week_seconds > g.weekly_limit ? 'over' : g.week_seconds >= g.weekly_limit * 0.8 ? 'warn' : 'ok')}</div>`);
   if (g.weekly_goal) prog.push(`<div class="goal-row"><div class="goal-name"><span class="goal-kind">Ziel</span></div>${targetHtml(g.week_seconds, g.weekly_goal, g.week_seconds >= g.weekly_goal)}</div>`);
-  return `<div class="card" id="goals-game"><div class="card-head"><h2>Ziel und Limit pro Woche</h2><div class="meta">Montag bis Sonntag · diese Woche ${esc(fmtDur(g.week_seconds))}</div></div>
+  return `<div class="card" id="goals-game"><div class="card-head"><h2>Ziel und Limit pro Woche</h2><div class="meta">Montag bis Sonntag, diese Woche ${esc(fmtDur(g.week_seconds))}</div></div>
     <p class="help">Ein <b>Limit</b> begrenzt die Spielzeit pro Woche (auf Wunsch mit Hinweis im Tray), ein <b>Ziel</b> ist Zeit, die du dir vornimmst – z. B. für ein Spiel aus dem Backlog. Leer lassen = aus.</p>
     <div class="goal-inputs">
       <label>Wochenlimit<span class="hours-in"><input class="input" id="goal-limit" inputmode="decimal" placeholder="aus" value="${hoursValue(g.weekly_limit)}"> Std</span></label>
@@ -1368,7 +1400,7 @@ async function renderCompare() {
       : '<div class="empty">Keine Spielzeit in diesem Zeitraum.</div>'}</div>`;
   main.innerHTML = `<div class="page">
     <div><a class="back" href="#/verlauf">← Verlauf</a></div>
-    <div class="page-head"><div><h1>Zeiträume vergleichen</h1><div class="sub">Lokale Zeit · Sitzungen an den Grenzen zählen anteilig, die laufende bis jetzt</div></div>
+    <div class="page-head"><div><h1>Zeiträume vergleichen</h1><div class="sub">Lokale Zeit. Sitzungen an den Grenzen zählen anteilig, die laufende bis jetzt.</div></div>
       <div class="seg" id="cmp-kind">${CMP_PRESETS.map(([v, l]) => `<button data-v="${v}" class="${kind === v ? 'active' : ''}">${l}</button>`).join('')}</div></div>
     <div class="card cmp-ranges">
       <div class="cmp-range"><span class="swatch" style="background:var(--accent)"></span><b>${esc(r.la)}</b> ${esc(fmtRange(A.from, A.to))} <span class="muted">(${A.days} ${A.days === 1 ? 'Tag' : 'Tage'})</span></div>
@@ -1384,7 +1416,7 @@ async function renderCompare() {
       ${kpi('Spieltage', A.play_days, B.play_days, A.play_days - B.play_days, pctOf(A.play_days, B.play_days), num)}
       ${kpi('Ø pro Spieltag', A.per_play_day, B.per_play_day, A.per_play_day - B.per_play_day, pctOf(A.per_play_day, B.per_play_day), fmtDur)}
     </div>
-    <div class="card"><div class="card-head"><h2>Spiele im Vergleich</h2><div class="meta"><span class="swatch" style="background:var(--accent)"></span>${esc(r.la)} · <span class="swatch" style="background:var(--s-other)"></span>${esc(r.lb)}</div></div>
+    <div class="card"><div class="card-head"><h2>Spiele im Vergleich</h2><div class="meta"><span class="swatch" style="background:var(--accent)"></span>${esc(r.la)}&emsp;<span class="swatch" style="background:var(--s-other)"></span>${esc(r.lb)}</div></div>
       ${c.games.length ? `<div class="chart" id="chart-compare"></div>
       <table class="table cmp-table"><thead><tr><th>Spiel</th><th class="r">${esc(r.la)}</th><th class="r">${esc(r.lb)}</th><th class="r">Differenz</th></tr></thead><tbody>
       ${c.games.map(g => `<tr><td><a href="#/spiele/${g.id}">${esc(g.name)}</a></td><td class="r">${esc(fmtDur(g.a))}</td><td class="r">${esc(fmtDur(g.b))}</td>
@@ -1418,8 +1450,8 @@ async function renderSettings() {
   const st = await api('settings');
   if (!isCurrent(key)) return;
   main.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Einstellungen</h1><div class="sub">NovaTally ${esc(st.version)}${st.demo ? ' · Demo-Modus' : ''}</div></div></div>
-    ${st.tracker_note ? `<div class="banner">ℹ️ ${esc(st.tracker_note)}</div>` : ''}
+    <div class="page-head"><div><h1>Einstellungen</h1><div class="sub">NovaTally ${esc(st.version)}${st.demo ? ', Demo-Modus' : ''}</div></div></div>
+    ${st.tracker_note ? `<div class="banner">${esc(st.tracker_note)}</div>` : ''}
     <div class="settings">
       <div class="col">
         <div class="card"><div class="card-head"><h2>Allgemein</h2></div>

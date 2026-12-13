@@ -19,116 +19,110 @@
     <a class="logo" href="#"><img src="icon.ico" alt="" width="28" height="28"><span>NovaTally</span></a>
     <nav class="top-nav">
       <a href="#funktionen">Funktionen</a>
-      <a href="#bilder">Bilder</a>
       <a href="#download">Download</a>
-      <a href="#faq">FAQ</a>
+      <a href="#faq">Fragen</a>
       <a class="gh" href="https://github.com/MrZylinder-code/NovaTally">GitHub</a>
     </nav>
   </div>
 </header>
 
 <main>
-  <section class="hero">
-    <div class="wrap hero-inner">
-      <div class="hero-text">
-        <p class="eyebrow">Kostenlos · Open Source · Windows 10/11</p>
-        <h1>Wie lange hast du eigentlich <span class="grad">wirklich</span> gespielt?</h1>
-        <p class="lead">NovaTally erfasst automatisch, wie lange du welches PC-Spiel spielst, über alle Launcher hinweg.
-          Ohne Konto, ohne Cloud, ohne Chat. Die App läuft leise im Infobereich und zeigt dir deine Spielzeit
-          pro Spiel, Tag, Woche, Monat und Jahr.</p>
-        <div class="cta">
-          <a class="btn primary" href="https://github.com/MrZylinder-code/NovaTally/releases/latest">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-            Kostenlos herunterladen
-          </a>
-          <a class="btn" href="https://github.com/MrZylinder-code/NovaTally">Quellcode auf GitHub</a>
-        </div>
-        <p class="small">Für Windows 10 und 11 (64 Bit) · ohne Adminrechte installierbar · MIT-Lizenz</p>
-      </div>
-      <a class="hero-shot" href="img/uebersicht.png">
-        <img src="img/uebersicht.png" alt="Übersicht von NovaTally mit Wochenrückblick, laufendem Spiel und Kennzahlen" width="1440" height="857">
-      </a>
+  <section class="hero wrap">
+    <h1>Wie lange hast du eigentlich wirklich gespielt?</h1>
+    <div class="hero-count">
+      <div class="counter" id="counter" role="timer" aria-label="Zeit, seit diese Seite offen ist"><b><span>0</span></b><i>:</i><b><span>0</span></b><b><span>0</span></b><i>:</i><b><span>0</span></b><b><span>0</span></b></div>
+      <p class="lead"><span id="counter-text" hidden>Die Uhr läuft, seit du diese Seite geöffnet hast. Gestartet hast du sie nicht. </span>NovaTally
+        zählt deine Spielzeit genauso von allein: sobald ein Spiel läuft, über alle Launcher hinweg.
+        Ohne Konto, ohne Cloud, ohne Chat.</p>
     </div>
-  </section>
-
-  <section class="launchers wrap" aria-label="Unterstützte Launcher">
-    <p>Erkennt Spiele aus</p>
-    <ul>
-      <li>Steam</li><li>Epic Games</li><li>GOG</li><li>Ubisoft Connect</li><li>Xbox / Game Pass</li>
-      <li>EA</li><li>Battle.net</li><li>Riot</li><li>eigenen Spieleordnern</li>
-    </ul>
+    <div class="cta">
+      <a class="btn" href="https://github.com/MrZylinder-code/NovaTally/releases/latest">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+        Kostenlos herunterladen
+      </a>
+      <a href="https://github.com/MrZylinder-code/NovaTally">Quellcode auf GitHub</a>
+      <span class="small">Für Windows 10 und 11 (64 Bit), ohne Adminrechte installierbar, MIT-Lizenz</span>
+    </div>
+    <a class="shot hero-shot" href="img/uebersicht.png">
+      <img src="img/uebersicht.png" alt="Übersicht von NovaTally mit Wochenrückblick, laufendem Spiel und Kennzahlen" width="1440" height="857">
+    </a>
+    <p class="launchers">Erkennt Spiele aus <b>Steam</b>, <b>Epic Games</b>, <b>GOG</b>, <b>Ubisoft Connect</b>,
+      <b>Xbox / Game Pass</b>, <b>EA</b>, <b>Battle.net</b>, <b>Riot</b> und aus eigenen Spieleordnern.
+      Die Bilder auf dieser Seite zeigen Beispieldaten.</p>
   </section>
 
   <section id="funktionen" class="wrap section">
     <h2>Alles, was du über deine Spielzeit wissen willst</h2>
-    <p class="section-lead">Einmal installieren, dann läuft NovaTally von allein. Du musst nichts starten und nichts eintragen.</p>
-    <div class="features">
-      <article class="feature">
-        <div class="ico" style="--c: var(--s1)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-        <h3>Automatisch</h3>
-        <p>Erkennt deine installierten Spiele selbst und zählt mit, sobald eines läuft. Launcher, Updater und
-          Fehlstarts unter einer Minute werden ignoriert.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s3)"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
-        <h3>Zuverlässig</h3>
-        <p>Laufende Sitzungen werden alle 30 Sekunden gesichert. Bei Absturz oder Stromausfall gehen höchstens
-          ein paar Sekunden verloren, und Standby zählt nicht als Spielzeit.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s7)"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-        <h3>Privat</h3>
-        <p>Alles bleibt in einer Datei auf deinem PC. Kein Konto, keine Cloud, keine Werbung. Ins Internet geht
-          NovaTally nur für Coverbilder und, wenn du willst, für die Update-Suche.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s2)"><svg viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg></div>
-        <h3>Schöne Statistiken</h3>
-        <p>Verlauf als Diagramm, Top-Spiele, Serien, „Wann spielst du?“ nach Tageszeit und ein
-          Aktivitäts-Kalender über das ganze Jahr.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s4)"><svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8M2 12h4m12 0h4M4.9 19.1l2.8-2.8m8.6-8.6 2.8-2.8"/></svg></div>
-        <h3>Jahresrückblick</h3>
-        <p>„Dein Spielejahr“: Gesamtzeit, Top 5, längste Sitzung, aktivster Monat und neu entdeckte Spiele,
-          auf Wunsch als Bild zum Teilen.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s5)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></div>
-        <h3>Ziele und Limits</h3>
-        <p>Leg pro Woche fest, wie viel du spielen willst oder höchstens solltest. NovaTally meldet sich auf
-          Wunsch, wenn ein Limit fast erreicht ist.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s6)"><svg viewBox="0 0 24 24"><path d="M12 3v18M17 7.5c0-1.9-2.2-3-5-3s-5 1.1-5 3 2.2 2.7 5 3.5 5 1.6 5 3.5-2.2 3-5 3-5-1.1-5-3"/></svg></div>
-        <h3>Kosten pro Stunde</h3>
-        <p>Trag den Kaufpreis ein und sieh, was dich eine Stunde Spielspaß wirklich gekostet hat.
-          Die Steam-Spielzeit von vorher lässt sich übernehmen.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s1)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h3m-3 3h6"/></svg></div>
-        <h3>Deine Spielesammlung</h3>
-        <p>Status wie „Spiele ich gerade“, „Backlog“ oder „Durchgespielt“, eigene Bilder, Spiele umbenennen,
-          zusammenführen oder ausblenden.</p>
-      </article>
-      <article class="feature">
-        <div class="ico" style="--c: var(--s3)"><svg viewBox="0 0 24 24"><path d="M4 17h6m4 0h6M4 7h16M7 12h10"/></svg></div>
-        <h3>Zeiträume vergleichen</h3>
-        <p>Diese Woche gegen letzte, dieser Monat gegen den davor oder zwei frei gewählte Zeiträume, mit
-          Differenz für jedes Spiel.</p>
-      </article>
-    </div>
-  </section>
+    <p class="section-lead">Einmal installieren, dann läuft NovaTally im Infobereich mit. Du musst nichts starten und nichts eintragen.</p>
 
-  <section id="bilder" class="section shots-section">
-    <div class="wrap">
-      <h2>So sieht NovaTally aus</h2>
-      <p class="section-lead">Ein eigenes Fenster im dunklen Design, auf Wunsch auch hell. Die Bilder zeigen Beispieldaten.</p>
+    <div class="group">
+      <h3>Zählt von allein</h3>
+      <div class="items">
+        <div class="item">
+          <h4>Automatisch</h4>
+          <p>Erkennt deine installierten Spiele selbst und zählt mit, sobald eines läuft. Launcher, Updater und
+            Fehlstarts unter einer Minute werden ignoriert.</p>
+        </div>
+        <div class="item">
+          <h4>Zuverlässig</h4>
+          <p>Laufende Sitzungen werden alle 30 Sekunden gesichert. Bei Absturz oder Stromausfall gehen höchstens
+            ein paar Sekunden verloren, und Standby zählt nicht als Spielzeit.</p>
+        </div>
+        <div class="item">
+          <h4>Privat</h4>
+          <p>Alles bleibt in einer Datei auf deinem PC. Kein Konto, keine Cloud, keine Werbung. Ins Internet geht
+            NovaTally nur für Coverbilder und, wenn du willst, für die Update-Suche.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Zeigt, wohin die Zeit ging</h3>
+      <div class="items">
+        <div class="item">
+          <h4>Statistiken</h4>
+          <p>Verlauf als Diagramm, Top-Spiele, Serien, „Wann spielst du?“ nach Tageszeit und ein
+            Aktivitäts-Kalender über das ganze Jahr.</p>
+        </div>
+        <div class="item">
+          <h4>Jahresrückblick</h4>
+          <p>„Dein Spielejahr“: Gesamtzeit, Top 5, längste Sitzung, aktivster Monat und neu entdeckte Spiele,
+            auf Wunsch als Bild zum Teilen.</p>
+        </div>
+        <div class="item">
+          <h4>Zeiträume vergleichen</h4>
+          <p>Diese Woche gegen letzte, dieser Monat gegen den davor oder zwei frei gewählte Zeiträume, mit
+            Differenz für jedes Spiel.</p>
+        </div>
+      </div>
       <div class="shots">
-        <figure><a href="img/spieleliste.png"><img src="img/spieleliste.png" alt="Spieleliste mit Kacheln, Status und Spielzeit" loading="lazy" width="1440" height="857"></a><figcaption>Alle Spiele mit Spielzeit, Status und Kosten pro Stunde</figcaption></figure>
-        <figure><a href="img/jahresrueckblick.png"><img src="img/jahresrueckblick.png" alt="Jahresrückblick mit Gesamtzeit, Top 5 und Monatsverlauf" loading="lazy" width="1440" height="857"></a><figcaption>Der Jahresrückblick: dein Spielejahr auf einen Blick</figcaption></figure>
-        <figure><a href="img/spielseite.png"><img src="img/spielseite.png" alt="Detailseite eines Spiels mit Kennzahlen, Status und Kosten pro Stunde" loading="lazy" width="1440" height="857"></a><figcaption>Jedes Spiel mit Kennzahlen, Status, Zielen und Sitzungen</figcaption></figure>
-        <figure><a href="img/vergleich.png"><img src="img/vergleich.png" alt="Vergleich zweier Wochen mit Differenz je Spiel" loading="lazy" width="1440" height="857"></a><figcaption>Zeiträume vergleichen: Woche, Monat, Jahr oder frei</figcaption></figure>
+        <figure><a class="shot" href="img/jahresrueckblick.png"><img src="img/jahresrueckblick.png" alt="Jahresrückblick mit Gesamtzeit, Top 5 und Monatsverlauf" loading="lazy" width="1440" height="857"></a><figcaption>Der Jahresrückblick</figcaption></figure>
+        <figure><a class="shot" href="img/vergleich.png"><img src="img/vergleich.png" alt="Vergleich zweier Wochen mit Differenz je Spiel" loading="lazy" width="1440" height="857"></a><figcaption>Zwei Wochen im Vergleich</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Ordnet deine Sammlung</h3>
+      <div class="items">
+        <div class="item">
+          <h4>Status für jedes Spiel</h4>
+          <p>„Spiele ich gerade“, „Backlog“ oder „Durchgespielt“, dazu eigene Bilder. Spiele lassen sich umbenennen,
+            zusammenführen oder ausblenden.</p>
+        </div>
+        <div class="item">
+          <h4>Ziele und Limits</h4>
+          <p>Leg pro Woche fest, wie viel du spielen willst oder höchstens solltest. NovaTally meldet sich auf
+            Wunsch, wenn ein Limit fast erreicht ist.</p>
+        </div>
+        <div class="item">
+          <h4>Kosten pro Stunde</h4>
+          <p>Trag den Kaufpreis ein und sieh, was dich eine Stunde gekostet hat.
+            Die Steam-Spielzeit von vorher lässt sich übernehmen.</p>
+        </div>
+      </div>
+      <div class="shots">
+        <figure><a class="shot" href="img/spieleliste.png"><img src="img/spieleliste.png" alt="Spieleliste mit Bildern, Status und Spielzeit" loading="lazy" width="1440" height="857"></a><figcaption>Alle Spiele mit Spielzeit, Status und Kosten pro Stunde</figcaption></figure>
+        <figure><a class="shot" href="img/spielseite.png"><img src="img/spielseite.png" alt="Seite eines Spiels mit Kennzahlen, Status und Kosten pro Stunde" loading="lazy" width="1440" height="857"></a><figcaption>Die Seite eines Spiels</figcaption></figure>
       </div>
     </div>
   </section>
@@ -136,26 +130,27 @@
   <section id="download" class="wrap section">
     <h2>Download</h2>
     <p class="section-lead">Alle Dateien gibt es kostenlos beim <a href="https://github.com/MrZylinder-code/NovaTally/releases/latest">neuesten Release auf GitHub</a>.</p>
-    <div class="downloads">
-      <a class="dl recommended" href="https://github.com/MrZylinder-code/NovaTally/releases/latest/download/NovaTally-Setup.exe">
-        <span class="tag">Empfohlen</span>
+    <div class="dl-main">
+      <div>
         <strong>NovaTally-Setup.exe</strong>
-        <span>Installations-Assistent mit Startmenü, Autostart und sauberer Deinstallation. Ohne Adminrechte.</span>
-      </a>
-      <a class="dl" href="https://github.com/MrZylinder-code/NovaTally/releases/latest/download/NovaTally-WebSetup.exe">
-        <strong>NovaTally-WebSetup.exe</strong>
-        <span>Nur wenige MB groß, lädt beim Installieren die neueste Version herunter.</span>
-      </a>
-      <a class="dl" href="https://github.com/MrZylinder-code/NovaTally/releases/latest/download/NovaTally-portable.zip">
-        <strong>NovaTally-portable.zip</strong>
-        <span>Ohne Installation: entpacken und <code>NovaTally.exe</code> starten.</span>
+        <span>Der Installations-Assistent: Startmenü, Autostart und saubere Deinstallation. Ohne Adminrechte.</span>
+      </div>
+      <a class="btn" href="https://github.com/MrZylinder-code/NovaTally/releases/latest/download/NovaTally-Setup.exe">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+        Setup herunterladen
       </a>
     </div>
-    <div class="note">
-      <strong>Hinweis zu Windows SmartScreen:</strong> NovaTally ist noch nicht digital signiert. Windows zeigt deshalb beim
-      ersten Start eventuell „Der Computer wurde durch Windows geschützt“. Klick dann auf <em>Weitere Informationen</em> →
-      <em>Trotzdem ausführen</em>. Der komplette Quellcode ist öffentlich, und die SHA-256-Prüfsummen stehen im Release.
-    </div>
+    <ul class="dl-list">
+      <li><a href="https://github.com/MrZylinder-code/NovaTally/releases/latest/download/NovaTally-WebSetup.exe">NovaTally-WebSetup.exe</a>
+        <span>Nur wenige MB groß, lädt beim Installieren die neueste Version herunter.</span></li>
+      <li><a href="https://github.com/MrZylinder-code/NovaTally/releases/latest/download/NovaTally-portable.zip">NovaTally-portable.zip</a>
+        <span>Ohne Installation: entpacken und <code>NovaTally.exe</code> starten.</span></li>
+    </ul>
+    <p class="note">
+      <strong>Windows SmartScreen:</strong> NovaTally ist noch nicht digital signiert. Windows zeigt deshalb beim
+      ersten Start eventuell „Der Computer wurde durch Windows geschützt“. Klick dann auf <em>Weitere Informationen</em> und
+      danach auf <em>Trotzdem ausführen</em>. Der komplette Quellcode ist öffentlich, und die SHA-256-Prüfsummen stehen im Release.
+    </p>
     <p class="small">Systemanforderungen: Windows 10 oder 11, 64 Bit. .NET ist enthalten, WebView2 bringt Windows meist schon mit
       (sonst installiert es der Assistent nach). Platzbedarf etwa 150 MB.</p>
   </section>
@@ -169,7 +164,7 @@
       </details>
       <details>
         <summary>Ein Spiel wird nicht erkannt. Was tun?</summary>
-        <p>Starte das Spiel und öffne in NovaTally <em>Einstellungen → Spiel manuell hinzufügen → Laufende Programme anzeigen</em>.
+        <p>Starte das Spiel und öffne in NovaTally <em>Einstellungen</em>, dort <em>Spiel manuell hinzufügen</em> und <em>Laufende Programme anzeigen</em>.
           Dort fügst du es mit einem Klick hinzu. Liegen viele Spiele in einem eigenen Ordner, trag den Ordner unter
           <em>Eigene Spieleordner</em> ein: Jeder Unterordner zählt dann als ein Spiel.</p>
       </details>
@@ -199,12 +194,34 @@
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    <span class="logo small-logo"><img src="icon.ico" alt="" width="20" height="20">NovaTally</span>
+    <span class="logo"><img src="icon.ico" alt="" width="20" height="20">NovaTally</span>
     <span>Open Source unter der <a href="https://github.com/MrZylinder-code/NovaTally/blob/main/LICENSE">MIT-Lizenz</a></span>
     <a href="https://github.com/MrZylinder-code/NovaTally/issues">Fehler melden oder Wunsch äußern</a>
-    <span class="muted">Spielenamen und Marken gehören ihren Inhabern. NovaTally steht in keiner Verbindung zu Valve, Epic, Microsoft oder anderen Anbietern.</span>
+    <span class="small">Spielenamen und Marken gehören ihren Inhabern. NovaTally steht in keiner Verbindung zu Valve, Epic, Microsoft oder anderen Anbietern.
+      Schrift: <a href="fonts/OFL.txt">Archivo</a> (SIL Open Font License).</span>
   </div>
 </footer>
+
+<script>
+  // Das Zählwerk läuft, seit die Seite offen ist – so wie NovaTally mitzählt, ohne dass man etwas startet.
+  (function () {
+    var el = document.getElementById('counter'), start = Date.now();
+    document.getElementById('counter-text').hidden = false;
+    function tick() {
+      var sec = Math.floor((Date.now() - start) / 1000);
+      var text = Math.floor(sec / 3600) % 10 + ':' + String(Math.floor(sec / 60) % 60).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+      for (var i = 0; i < el.children.length; i++) {
+        var cell = el.children[i];
+        if (cell.textContent === text[i]) continue;
+        cell.firstChild.textContent = text[i];
+        cell.classList.remove('roll');
+        void cell.offsetWidth;
+        cell.classList.add('roll');
+      }
+    }
+    setInterval(tick, 250);
+  })();
+</script>
 
 </body>
 </html>

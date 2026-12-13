@@ -82,7 +82,8 @@ public sealed class ServerGetTests : IDisposable
     public void Statische_dateien()
     {
         foreach (var (path, ctype) in new[] { ("/", "text/html"), ("/index.html", "text/html"), ("/app.js", "javascript"),
-                                              ("/app.css", "text/css"), ("/icon.ico", "image/x-icon"), ("/favicon.ico", "image/x-icon") })
+                                              ("/app.css", "text/css"), ("/icon.ico", "image/x-icon"), ("/favicon.ico", "image/x-icon"),
+                                              ("/fonts/archivo-latin.woff2", "font/woff2"), ("/fonts/archivo-latin-ext.woff2", "font/woff2") })
         {
             var r = _f.Req(path, api: false);
             Assert.Equal(HttpStatusCode.OK, r.Status);
