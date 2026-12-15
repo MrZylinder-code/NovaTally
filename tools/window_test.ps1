@@ -55,6 +55,11 @@ try {
     }
     if (-not $loaded -or $loaded.Line -match "nicht geladen") { throw "Fenster hat die Oberflaeche nicht geladen: $($loaded.Line)" }
     Write-Host "OK: $($loaded.Line -replace '^.*novatally: ', '')"
+    # Die Seite fragt sofort /api/status ab. Ohne das Cookie vom Einstieg (/?t=...) weist der Server das ab und
+    # schreibt es ins Log - dann zeigte das Fenster nur "Kein Zugriff".
+    Start-Sleep -Seconds 3
+    if (Select-String -Path $logFile -Pattern "abgewiesen" -Quiet) { throw "Fenster hat keinen Zugriff auf die Daten (Zugriffsschluessel fehlt)" }
+    Write-Host "OK: das Fenster bekommt seine Daten (keine abgewiesene Anfrage im Log)"
   }
 
   $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers (NtHeaders) -Body "{}" -ContentType "application/json"
@@ -101,6 +106,8 @@ try {
       $reloaded = @(Select-String -Path $logFile -Pattern "Oberfl.che geladen").Count -ge 2
     }
     if (-not $reloaded) { throw "Fenster hat die Oberflaeche nach der Freigabe nicht wieder geladen" }
+    Start-Sleep -Seconds 3
+    if (Select-String -Path $logFile -Pattern "abgewiesen" -Quiet) { throw "Fenster hat nach der Freigabe keinen Zugriff mehr auf die Daten" }
     Write-Host "OK: nach der Freigabe wieder geoeffnet, Oberflaeche neu geladen ($(Format-Memory (Get-TreeMemory $winPid)))"
   }
 } finally {

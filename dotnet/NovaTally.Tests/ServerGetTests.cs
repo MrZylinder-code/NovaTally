@@ -56,6 +56,8 @@ public sealed class ServerGetTests : IDisposable
         // Loopback erreichen alle Benutzer des PCs: Daten und Bilder gibt es nur mit dem Schlüssel aus dem Datenordner
         string token = Instance.NewToken();
         using var f = new ServerFixture(demo: false, fill: true, token: token);
+        var log = new List<string>();
+        f.Ctx.Log = (text, _) => { lock (log) log.Add(text); };
         long gid = f.Db.Games()[0].Id;
         Dictionary<string, string> H(string name, string value) => new() { [name] = value };
         string cookie = Instance.CookieName(f.Port);
@@ -73,6 +75,10 @@ public sealed class ServerGetTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/status", headers: H("Cookie", $"{cookie}={Instance.NewToken()}")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/status", headers: H("Cookie", $"nt1={token}")).Status);  // Cookie eines anderen Ports
 
+        // abgewiesene Anfragen stehen im Log – nur die ersten, damit eine offen gebliebene fremde Seite es nicht füllt
+        Assert.Equal(Handler.MaxDeniedLogged, log.Count);
+        Assert.Equal(Handler.DeniedLog + "/api/status", log[0]);
+
         // offen bleibt, was nichts verrät: der Ping (daran erkennt ein zweiter Start, wer den Port hält) und die Oberfläche
         var ping = f.Req("/api/ping");
         Assert.Equal((HttpStatusCode.OK, true), (ping.Status, ping.Json!["auth"]!.GetValue<bool>()));
@@ -84,6 +90,7 @@ public sealed class ServerGetTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, f.Req("/api/status", headers: H("Cookie", $"anderes=1; {cookie}={token}")).Status);
         Assert.NotEqual(HttpStatusCode.Forbidden, f.Req($"/art/{gid}/cover", headers: H("Cookie", $"{cookie}={token}"), api: false).Status);
         Assert.Equal(HttpStatusCode.OK, f.Req($"/api/game/{gid}/rename", new { name = "x" }, H(Instance.TokenHeader, token)).Status);
+        Assert.Equal(Handler.MaxDeniedLogged, log.Count);  // mit Schlüssel kommt nichts dazu
 
         // Einstieg: /?t=<Schlüssel> setzt das Cookie und leitet auf die Seite ohne Schlüssel weiter
         var entry = f.Req(Instance.EntryUrl(f.Port, token), api: false);

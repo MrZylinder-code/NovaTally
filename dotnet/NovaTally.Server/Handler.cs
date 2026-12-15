@@ -153,9 +153,18 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         if (ctx.Token is { } token && path != "/api/ping"
             && (path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/art/", StringComparison.Ordinal))
             && !HasToken(http, token))
+        {
+            // Im Log festhalten, aber nur die ersten Male: Eine fremde Seite, die offen bleibt, fragt alle paar Sekunden
+            if (Interlocked.Increment(ref _denied) <= MaxDeniedLogged)
+                ctx.Log(DeniedLog + (path.Length > 80 ? path[..80] : path), null);
             return Error(403, NoAccess);
+        }
         return null;
     }
+
+    public const string DeniedLog = "Anfrage ohne gültigen Zugriffsschlüssel abgewiesen: ";
+    public const int MaxDeniedLogged = 5;
+    private int _denied;
 
     public const string NoAccess = "Kein Zugriff. Bitte NovaTally über das Symbol im Infobereich öffnen.";
 
