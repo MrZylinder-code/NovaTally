@@ -222,9 +222,9 @@ Sicherheit des lokalen Servers: Er lauscht nur auf `127.0.0.1`, prüft den `Host
 DNS-Rebinding), verlangt für alle `/api/*`-Aufrufe den Header `X-NovaTally: 1` (fremde Webseiten scheitern am
 CORS-Preflight) und sendet keine CORS-Header. `127.0.0.1` teilen sich alle an einem PC angemeldeten Konten: Daten
 (`/api/*` außer `/api/ping`, `/art/*`) gibt es deshalb nur mit dem Zugriffsschlüssel der Instanz – als Header
-`X-NovaTally-Token` oder als Cookie, das der Einstieg `/?t=<Schlüssel>` setzt. Schlüssel (`access.key`) und Port
-der laufenden Instanz (`instance.json`) liegen im Datenordner, den nur das eigene Konto lesen kann; die Sperrdatei
-`novatally.lock` dort sorgt für genau eine Instanz je Konto. Der Entwickler-Server (`NovaTally.Cli serve`) verlangt
+`X-NovaTally-Token` oder als Cookie, das der Einstieg `/?t=<Schlüssel>` setzt. Der Schlüssel ist bei jedem Start
+ein anderer; er steht mit dem Port der laufenden Instanz in `instance.json` im Datenordner, den nur das eigene
+Konto lesen kann. Die Sperrdatei `novatally.lock` dort sorgt für genau eine Instanz je Konto. Der Entwickler-Server (`NovaTally.Cli serve`) verlangt
 den Schlüssel nur mit `--token <Schlüssel>`.
 
 ## Mitmachen

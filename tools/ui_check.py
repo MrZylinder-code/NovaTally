@@ -281,18 +281,23 @@ def main():
         # Zugriff: ohne Schlüssel zeigt die Seite keine Daten; der Einstieg /?t=… setzt das Cookie für alles Weitere
         # und leitet auf die Adresse ohne Schlüssel weiter
         before = len(cdp.problems)
-        cdp.call("Page.navigate", url=base)
-        cdp.wait_for(".card.empty")
-        cdp.pump(0.5)
-        denied = cdp.eval("document.querySelector('.card.empty') ? document.querySelector('.card.empty').textContent : ''") or ""
+        denied = []
+        for hash_ in ("", "#/spiele", "#/verlauf", "#/vergleich", "#/jahr", "#/einstellungen"):
+            cdp.call("Page.navigate", url="about:blank")
+            cdp.call("Page.navigate", url=base + hash_)
+            cdp.wait_for("#no-access")
+            cdp.pump(1.0)  # auch danach darf keine Ansicht den Hinweis überschreiben
+            denied.append(cdp.eval("(document.querySelector('#no-access') ? 'Hinweis' : 'kein Hinweis') + ' / ' + document.title"))
+        if out:
+            cdp.screenshot(out / "kein-zugriff.png")
         del cdp.problems[before:]  # die abgewiesenen Anfragen (403) stehen als Fehler in der Konsole – hier gewollt
         cdp.call("Page.navigate", url=base + "?t=" + TOKEN + "#/verlauf")
         entered = cdp.wait_for(".sess-row")
         href = cdp.eval("location.href")
-        good = "Kein Zugriff" in denied and entered and href == base + "#/verlauf"
+        good = set(denied) == {"Hinweis / Kein Zugriff – NovaTally"} and entered and href == base + "#/verlauf"
         print(f"{'OK ' if good else 'ROT'} zugriff nur mit schlüssel ({href})")
         if not good:
-            cdp.problems.append(f"Zugriffsschlüssel: ohne Schlüssel „{denied.strip()}“, nach dem Einstieg {href}, geladen: {entered}")
+            cdp.problems.append(f"Zugriffsschlüssel: ohne Schlüssel {denied}, nach dem Einstieg {href}, geladen: {entered}")
 
         for name, hash_, ready in PAGES:
             visit(name, hash_, ready)

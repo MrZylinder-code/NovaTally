@@ -157,7 +157,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             // Im Log festhalten, aber nur die ersten Male: Eine fremde Seite, die offen bleibt, fragt alle paar Sekunden
             if (Interlocked.Increment(ref _denied) <= MaxDeniedLogged)
                 ctx.Log(DeniedLog + (path.Length > 80 ? path[..80] : path), null);
-            return Error(403, NoAccess);
+            return Json(new JsonObject { ["error"] = NoAccess, ["denied"] = true }, 403);
         }
         return null;
     }
@@ -166,7 +166,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
     public const int MaxDeniedLogged = 5;
     private int _denied;
 
-    public const string NoAccess = "Kein Zugriff. Bitte NovaTally über das Symbol im Infobereich öffnen.";
+    public const string NoAccess = "Kein Zugriff. Dieses Fenster bitte schließen und NovaTally über das Symbol im Infobereich öffnen.";
 
     private bool HasToken(HttpContext http, string token)
     {
@@ -176,7 +176,10 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         foreach (var header in http.Request.Headers.Cookie)
             foreach (var part in (header ?? "").Split(';'))
                 if (part.TrimStart().StartsWith(name, StringComparison.Ordinal) && SameToken(part.TrimStart()[name.Length..], token))
+                {
+                    ctx.MarkPageAuthorized();
                     return true;
+                }
         return false;
     }
 

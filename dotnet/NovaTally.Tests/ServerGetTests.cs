@@ -67,6 +67,7 @@ public sealed class ServerGetTests : IDisposable
             var denied = f.Req(path);
             Assert.Equal(HttpStatusCode.Forbidden, denied.Status);
             Assert.Equal(Handler.NoAccess, denied.Json!["error"]!.GetValue<string>());
+            Assert.True(denied.Json["denied"]!.GetValue<bool>());  // daran erkennt die Seite: dieses Fenster hat keinen Zugriff
         }
         Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/quit", new { }).Status);
         Assert.Equal(HttpStatusCode.Forbidden, f.Req($"/api/game/{gid}/rename", new { name = "x" }).Status);
@@ -87,7 +88,9 @@ public sealed class ServerGetTests : IDisposable
 
         // mit Schlüssel: als Kopfzeile (zweiter Start, Skripte) oder als Cookie (Fenster, Browser)
         Assert.Equal(HttpStatusCode.OK, f.Req("/api/status", headers: H(Instance.TokenHeader, token)).Status);
+        Assert.False(f.Ctx.PageAuthorized);  // eine Seite hat sich erst mit dem Cookie ausgewiesen
         Assert.Equal(HttpStatusCode.OK, f.Req("/api/status", headers: H("Cookie", $"anderes=1; {cookie}={token}")).Status);
+        Assert.True(f.Ctx.PageAuthorized);
         Assert.NotEqual(HttpStatusCode.Forbidden, f.Req($"/art/{gid}/cover", headers: H("Cookie", $"{cookie}={token}"), api: false).Status);
         Assert.Equal(HttpStatusCode.OK, f.Req($"/api/game/{gid}/rename", new { name = "x" }, H(Instance.TokenHeader, token)).Status);
         Assert.Equal(Handler.MaxDeniedLogged, log.Count);  // mit Schlüssel kommt nichts dazu

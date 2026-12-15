@@ -23,7 +23,6 @@ public readonly record struct PortProbe(bool NovaTally, bool Auth);
 public static class Instance
 {
     public const string InfoFile = "instance.json";
-    public const string TokenFile = "access.key";
     public const string LockFile = "novatally.lock";
     public const string TokenHeader = "X-NovaTally-Token";
 
@@ -35,26 +34,10 @@ public static class Instance
 
     public static string CookieName(int port) => "nt" + port;
 
+    /// <summary>Neuer Zugriffsschlüssel – bei jedem Start ein anderer. Ein Browserfenster, das von einem früheren
+    /// Lauf offen geblieben ist, schickt sein Cookie weiter an den Port; wer den Port in der Zwischenzeit belegt,
+    /// liest es mit. Mit dem Neustart ist dieser Schlüssel wertlos.</summary>
     public static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-
-    /// <summary>Der Zugriffsschlüssel dieses Datenordners. Er bleibt über Neustarts gleich, damit ein noch offenes
-    /// Browserfenster nach einem Update weiter funktioniert; wer den Datenordner lesen kann, hat ohnehin alle Daten.</summary>
-    public static string LoadOrCreateToken(string folder)
-    {
-        var path = Path.Combine(folder, TokenFile);
-        try
-        {
-            var stored = File.ReadAllText(path).Trim();
-            if (stored.Length == 64 && stored.All(Uri.IsHexDigit))
-                return stored;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
-        var token = NewToken();
-        WritePrivate(path, token);
-        return token;
-    }
 
     private static void WritePrivate(string path, string text)
     {

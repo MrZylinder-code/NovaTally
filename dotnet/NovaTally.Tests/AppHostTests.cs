@@ -74,11 +74,17 @@ public sealed class FakePlatform : IAppPlatform, IDisposable
             Installers.Add((path, arguments));
     }
 
-    public void OpenInBrowser(string url)
+    public void OpenInBrowser(string url, bool focusExisting = true)
     {
         lock (Browser)
+        {
             Browser.Add(url);
+            BrowserFocus.Add(focusExisting);
+        }
     }
+
+    /// <summary>Zu jedem Eintrag in <see cref="Browser"/>: Durfte ein schon offenes Fenster nach vorn geholt werden?</summary>
+    public List<bool> BrowserFocus { get; } = [];
 
     public void AllowForeground() => ForegroundAllowed++;
 
@@ -373,13 +379,15 @@ public sealed class AppHostTests : IDisposable
         var (h, run) = Start(new AppOptions { Port = port, Headless = true });
         var info = Instance.ReadInfo(_p.DataDir())!;
         Assert.Equal(port, info.Port);
-        Assert.Equal(File.ReadAllText(Path.Combine(_p.DataDir(), Instance.TokenFile)), info.Token);
+        Assert.Equal(HttpStatusCode.OK, Api(port, "/api/status", null, info.Token).Status);
         h.RequestQuit();
         Finish(run);
         Assert.Null(Instance.ReadInfo(_p.DataDir()));
-        // der Schlüssel bleibt über Neustarts gleich (ein noch offenes Browserfenster funktioniert weiter)
+        // Jeder Start hat seinen eigenen Schlüssel: Was ein offen gebliebenes Browserfenster noch an den Port schickt,
+        // ist nach dem Neustart wertlos
         var (h2, run2) = Start(new AppOptions { Port = port, Headless = true });
-        Assert.Equal(info.Token, Instance.ReadInfo(_p.DataDir())!.Token);
+        Assert.NotEqual(info.Token, Instance.ReadInfo(_p.DataDir())!.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, Api(port, "/api/status", null, info.Token).Status);
         h2.RequestQuit();
         Finish(run2);
     }
@@ -390,7 +398,34 @@ public sealed class AppHostTests : IDisposable
         int port = FreePort();
         Start(new AppOptions { Port = port, Headless = true });
         Assert.Equal(0, Host(new AppOptions { Port = port }).Run());
-        Assert.Equal([Instance.EntryUrl(port, Info(_p, port)!.Token)], _p.Browser);  // mit Schlüssel: sonst bliebe die Seite leer
+        string entry = Instance.EntryUrl(port, Info(_p, port)!.Token);
+        Assert.Equal([entry], _p.Browser);  // mit Schlüssel: sonst bliebe die Seite leer
+        Assert.Equal([false], _p.BrowserFocus);  // der zweite Start weiß von keinem Fenster mit Zugriff: neu öffnen
+    }
+
+    [Fact]
+    public void Browser_modus_holt_nur_ein_fenster_mit_zugriff_nach_vorn()
+    {
+        // Ohne eigenes Fenster (WebView2 fehlt) zeigt NovaTally die Oberfläche im Browser. Ein Browserfenster von
+        // einem früheren Lauf – etwa das, in dem gerade „Aktualisieren“ geklickt wurde – hat den Schlüssel dieses
+        // Laufs nicht: Es nach vorn zu holen, zeigte nur „Kein Zugriff“. Also die Adresse mit Schlüssel neu öffnen.
+        int port = FreePort();
+        Start(new AppOptions { Port = port }, shell: false);
+        string entry = Instance.EntryUrl(port, Info(_p, port)!.Token);
+        WaitFor(() => _p.Browser.Count == 1, "Fenster beim Start");
+        Assert.Equal(0, Host(new AppOptions { Port = port }).Run());  // zweiter Start = Klick auf das Symbol
+        Assert.Equal([entry, entry], _p.Browser);
+        Assert.Equal([false, false], _p.BrowserFocus);
+        // Hat sich eine Seite mit dem Cookie ausgewiesen, gibt es ein Fenster, das man nach vorn holen kann
+        using (var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, UseCookies = false }))
+        {
+            var m = new HttpRequestMessage(HttpMethod.Get, Instance.UrlFor(port) + "api/status");
+            m.Headers.Add("X-NovaTally", "1");
+            m.Headers.Add("Cookie", $"{Instance.CookieName(port)}={Info(_p, port)!.Token}");
+            Assert.Equal(HttpStatusCode.OK, client.Send(m).StatusCode);
+        }
+        Assert.Equal(0, Host(new AppOptions { Port = port }).Run());
+        Assert.Equal([false, false, true], _p.BrowserFocus);
     }
 
     [Fact]
@@ -403,7 +438,7 @@ public sealed class AppHostTests : IDisposable
         try
         {
             int port = ((IPEndPoint)l.LocalEndpoint).Port;
-            string token = Instance.LoadOrCreateToken(_p.DataDir());
+            string token = Instance.NewToken();
             Instance.WriteInfo(_p.DataDir(), new InstanceInfo(port, token));
             var received = Task.Run(() =>
             {

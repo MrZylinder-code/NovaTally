@@ -118,6 +118,14 @@ public sealed class ServerContext(Database db, string dataDir, bool demo = false
     /// Schutz (Tests, Entwickler-Server der CLI).</summary>
     public string? Token { get; init; }
 
+    /// <summary>Hat sich in diesem Lauf schon eine Seite mit dem Cookie ausgewiesen? Erst dann gibt es ein
+    /// Browserfenster, das man nach vorn holen kann – ein von früher offenes hat keinen Zugriff.</summary>
+    public bool PageAuthorized => Token is null || _pageAuthorized;
+
+    internal void MarkPageAuthorized() => _pageAuthorized = true;
+
+    private volatile bool _pageAuthorized;
+
     /// <summary>Steam-Ordner für die Spielzeit von vorher (null: aus der Registry).</summary>
     public string? SteamPath { get; set; }
 

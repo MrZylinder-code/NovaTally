@@ -55,10 +55,11 @@ internal sealed partial class WindowsPlatform : IAppPlatform
         Process.Start(new ProcessStartInfo(path, arguments) { UseShellExecute = true })?.Dispose();
 
     /// <summary>Wie <c>app.open_window</c>: vorhandenes Browserfenster nach vorn – sonst Edge als App-Fenster,
-    /// sonst Standardbrowser.</summary>
-    public void OpenInBrowser(string url)
+    /// sonst Standardbrowser. Ohne <paramref name="focusExisting"/> immer die Adresse öffnen: Ein von einem früheren
+    /// Lauf offenes Fenster hat den Zugriffsschlüssel dieses Laufs nicht.</summary>
+    public void OpenInBrowser(string url, bool focusExisting = true)
     {
-        if (FocusExistingWindow())
+        if (focusExisting && FocusExistingWindow())
             return;
         var edge = FindEdge();
         if (edge is not null)

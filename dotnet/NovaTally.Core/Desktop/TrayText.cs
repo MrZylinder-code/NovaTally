@@ -89,7 +89,8 @@ public static class TrayText
         Fit("Du spielst „", string.IsNullOrEmpty(name) ? "ein Spiel" : name,
             $"“ seit {FmtDuration(seconds)}. Zeit für eine kurze Pause?", NotifyMax);
 
-    /// <summary>Ist das ein Browserfenster mit der NovaTally-Oberfläche? (Edge/Chrome: Klasse <c>Chrome_WidgetWin_*</c>)</summary>
+    /// <summary>Ist das ein Browserfenster mit der NovaTally-Oberfläche? (Edge/Chrome: Klasse <c>Chrome_WidgetWin_*</c>)
+    /// Ein Fenster ohne Zugriff nennt sich „Kein Zugriff – NovaTally“ (app.js) und zählt deshalb nicht.</summary>
     public static bool IsAppWindow(string title, string className) =>
         className.StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)
         && (title == Config.AppName || title.StartsWith(Config.AppName + " ", StringComparison.Ordinal));

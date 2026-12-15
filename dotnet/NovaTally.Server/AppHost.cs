@@ -105,7 +105,9 @@ public interface IAppPlatform
     void LaunchInstaller(string path, string arguments);
 
     /// <summary>Oberfläche ohne eigenes Fenster öffnen (vorhandenes Browserfenster nach vorn, sonst Edge/Browser).</summary>
-    void OpenInBrowser(string url);
+    /// <param name="focusExisting">Ein schon offenes NovaTally-Browserfenster nach vorn holen, statt die Adresse zu
+    /// öffnen. Nur sinnvoll, wenn es eines mit Zugriff gibt (<see cref="ServerContext.PageAuthorized"/>).</param>
+    void OpenInBrowser(string url, bool focusExisting = true);
 
     /// <summary>Vor dem Bitten der laufenden Instanz: ihr erlauben, ihr Fenster nach vorn zu holen.</summary>
     void AllowForeground();
@@ -202,7 +204,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             {
                 platform.AllowForeground();
                 if (!Instance.RequestShow(at, token))
-                    platform.OpenInBrowser(Instance.EntryUrl(at, token));
+                    platform.OpenInBrowser(Instance.EntryUrl(at, token), focusExisting: token is null);
             }
             return 0;
         }
@@ -292,7 +294,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
         var autostart = registry is not null && platform.ExePath is not null
             ? new RunKeyAutostart(registry, platform.ExePath, log: log.Info)
             : null;
-        string token = Instance.LoadOrCreateToken(folder);
+        string token = Instance.NewToken();
         var ctx = Context = new ServerContext(db, folder, options.Demo)
         {
             Log = (text, e) => log.Log(text, e),
@@ -485,7 +487,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             ctx.OnChange = shell.Refresh;
         }
         else if (!options.Headless)
-            ctx.ShowWindow = () => platform.OpenInBrowser(entryUrl);
+            ctx.ShowWindow = () => platform.OpenInBrowser(entryUrl, ctx.PageAuthorized);
 
         AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
         Ready.Set();
@@ -496,7 +498,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             else
             {
                 if (ShowAtStart && !options.Updated)
-                    platform.OpenInBrowser(entryUrl);
+                    platform.OpenInBrowser(entryUrl, ctx.PageAuthorized);
                 stop.WaitHandle.WaitOne();
             }
         }

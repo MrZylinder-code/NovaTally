@@ -243,6 +243,9 @@ public sealed class TrayTests : IDisposable
         Assert.False(TrayText.IsAppWindow("NovaTally", "CabinetWClass"));  // Explorer-Ordner namens NovaTally
         Assert.False(TrayText.IsAppWindow("NovaTallyX", "Chrome_WidgetWin_1"));
         Assert.False(TrayText.IsAppWindow("GitHub - NovaTally", "Chrome_WidgetWin_1"));
+        // Fenster ohne Zugriff (Titel aus app.js): nicht nach vorn holen
+        Assert.False(TrayText.IsAppWindow("Kein Zugriff – NovaTally", "Chrome_WidgetWin_1"));
+        Assert.False(TrayText.IsAppWindow("Kein Zugriff – NovaTally - Microsoft Edge", "Chrome_WidgetWin_1"));
     }
 
     [Fact]
