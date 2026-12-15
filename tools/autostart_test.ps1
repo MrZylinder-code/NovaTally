@@ -12,10 +12,11 @@ $before = (Get-ItemProperty -Path $runKey -Name NovaTally -ErrorAction SilentlyC
 $data = Join-Path ([System.IO.Path]::GetTempPath()) ("novatally-autostart-" + [guid]::NewGuid())
 $env:NOVATALLY_DATA = $data
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 function RunValue { (Get-ItemProperty -Path $runKey -Name NovaTally -ErrorAction SilentlyContinue).NovaTally }
 function Settings($body) {
-  Invoke-RestMethod -Method Post -Uri "$base/api/settings" -Headers $headers -Body ($body | ConvertTo-Json) -ContentType "application/json" | Out-Null
+  Invoke-RestMethod -Method Post -Uri "$base/api/settings" -Headers (NtHeaders) -Body ($body | ConvertTo-Json) -ContentType "application/json" | Out-Null
 }
 
 if ($before) { Remove-ItemProperty -Path $runKey -Name NovaTally }
@@ -31,12 +32,12 @@ try {
   $v = RunValue
   if ($v -ne $expected) { throw "Erster Start: Autostart erwartet '$expected', gefunden '$v'" }
   Write-Host "OK: erster Start schaltet den Autostart ein: $v"
-  $s = Invoke-RestMethod -Uri "$base/api/settings" -Headers $headers
+  $s = Invoke-RestMethod -Uri "$base/api/settings" -Headers (NtHeaders)
   if (-not $s.autostart -or -not $s.autostart_supported) { throw "Einstellungen melden den Autostart nicht: $($s | ConvertTo-Json -Compress)" }
 
   Settings @{ autostart = $false }
   if (RunValue) { throw "Autostart aus: Eintrag ist noch da" }
-  if ((Invoke-RestMethod -Uri "$base/api/settings" -Headers $headers).autostart) { throw "API meldet Autostart noch an" }
+  if ((Invoke-RestMethod -Uri "$base/api/settings" -Headers (NtHeaders)).autostart) { throw "API meldet Autostart noch an" }
   Write-Host "OK: Autostart aus ueber die API entfernt den Eintrag"
 
   Settings @{ autostart = $true }
@@ -44,7 +45,7 @@ try {
   if ($v -ne $expected) { throw "Autostart an: erwartet '$expected', gefunden '$v'" }
   Write-Host "OK: Autostart an ueber die API setzt den Eintrag wieder"
 } finally {
-  try { Invoke-RestMethod -Method Post -Uri "$base/api/quit" -Headers $headers -Body "{}" -ContentType "application/json" | Out-Null } catch { }
+  try { Invoke-RestMethod -Method Post -Uri "$base/api/quit" -Headers (NtHeaders) -Body "{}" -ContentType "application/json" | Out-Null } catch { }
   if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   Remove-ItemProperty -Path $runKey -Name NovaTally -ErrorAction SilentlyContinue
   if ($before) { Set-ItemProperty -Path $runKey -Name NovaTally -Value $before }

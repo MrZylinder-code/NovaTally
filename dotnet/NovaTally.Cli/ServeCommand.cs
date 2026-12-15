@@ -18,7 +18,7 @@ internal static class ServeCommand
         bool demo = false, quit = false;
         int port = Config.Port;
         double? now = null;
-        string? releaseApi = null, steam = null;
+        string? releaseApi = null, steam = null, token = null;
         for (int i = 0; i < args.Length; i++)
         {
             string? Next() => i + 1 < args.Length ? args[++i] : null;
@@ -41,6 +41,9 @@ internal static class ServeCommand
                 case "--release-api":
                     releaseApi = Next();
                     break;
+                case "--token":  // Zugriffsschlüssel verlangen wie die App (für tools/ui_check.py)
+                    token = Next();
+                    break;
                 case "--steam":
                     steam = Next();
                     break;
@@ -59,11 +62,14 @@ internal static class ServeCommand
 
         if (quit)
         {
-            Log("Beenden angefordert: " + (Instance.RequestQuitRunning(port) ? "beendet" : "lief nicht"));
+            var running = Instance.ReadInfo(folder);  // die App schreibt Port und Schlüssel, dieser Server nicht
+            Log("Beenden angefordert: " + (Instance.RequestQuitRunning(running?.Port ?? port, running?.Token) ? "beendet" : "lief nicht"));
             return 0;
         }
-        // Einzelinstanz: zuerst prüfen, bevor die Datenbank verändert wird
-        if (Instance.Ping(port, 1.0))
+        // Einzelinstanz: zuerst prüfen, bevor die Datenbank verändert wird. Die Sperrdatei teilt sich dieser Server mit
+        // der App (sie kann auf einem anderen Port laufen); er selbst verlangt keinen Schlüssel und weicht nicht aus.
+        using var instanceLock = Instance.TryLock(folder);
+        if (instanceLock is null || Instance.Ping(port, 1.0))
         {
             Log("NovaTally läuft bereits");
             return 0;
@@ -90,6 +96,7 @@ internal static class ServeCommand
                 : "Die Spielerkennung folgt mit der Windows-App (NovaTally 2.0).",
             SteamPath = steam,
             Log = Log,
+            Token = token,
         };
         if (releaseApi is not null)
             ctx.Updates = new ReleaseUpdateService(url => Updater.HttpFetch(url == Updater.LatestApi ? releaseApi : url));

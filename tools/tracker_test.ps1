@@ -21,6 +21,7 @@ $gameExe = Join-Path $gameDir "TestSpiel.exe"
 Copy-Item (Join-Path $env:SystemRoot "System32\PING.EXE") $gameExe
 $env:NOVATALLY_DATA = $data
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 $p = Start-Process -FilePath $Exe -ArgumentList "--headless" -PassThru
 $game = $null
@@ -31,20 +32,20 @@ try {
     try { $ping = Invoke-RestMethod -Uri "$base/api/ping" -Headers $headers } catch { }
   }
   if (-not $ping) { throw "EXE antwortet nicht" }
-  $st = Invoke-RestMethod -Uri "$base/api/status" -Headers $headers
+  $st = Invoke-RestMethod -Uri "$base/api/status" -Headers (NtHeaders)
   if (-not $st.tracking) { throw "Tracker laeuft nicht: $($st.tracker_note)" }
-  $procs = Invoke-RestMethod -Uri "$base/api/processes" -Headers $headers
+  $procs = Invoke-RestMethod -Uri "$base/api/processes" -Headers (NtHeaders)
   Write-Host "OK: Tracker laeuft; $(@($procs.processes).Count) Programme mit Pfad sichtbar"
 
   $body = @{ extra_folders = @($games) } | ConvertTo-Json
-  Invoke-RestMethod -Method Post -Uri "$base/api/settings" -Headers $headers -Body $body -ContentType "application/json" | Out-Null
+  Invoke-RestMethod -Method Post -Uri "$base/api/settings" -Headers (NtHeaders) -Body $body -ContentType "application/json" | Out-Null
 
   $game = Start-Process -FilePath $gameExe -ArgumentList "-n", ($PlaySeconds + 60), "127.0.0.1" -WindowStyle Hidden -PassThru
   $started = Get-Date
   $running = $null
   for ($i = 0; $i -lt 30 -and -not $running; $i++) {
     Start-Sleep -Seconds 1
-    $running = @((Invoke-RestMethod -Uri "$base/api/status" -Headers $headers).running) | Where-Object { $_.name -eq "TestSpiel" }
+    $running = @((Invoke-RestMethod -Uri "$base/api/status" -Headers (NtHeaders)).running) | Where-Object { $_.name -eq "TestSpiel" }
   }
   if (-not $running) { throw "Test-EXE wurde nicht als Spiel erkannt" }
   Write-Host "OK: TestSpiel.exe als Spiel erkannt (nach $([int]((Get-Date) - $started).TotalSeconds) s)"
@@ -55,7 +56,7 @@ try {
   $session = $null
   for ($i = 0; $i -lt 30 -and -not $session; $i++) {
     Start-Sleep -Seconds 1
-    $session = @(Invoke-RestMethod -Uri "$base/api/sessions" -Headers $headers) | ForEach-Object { $_ } |
+    $session = @(Invoke-RestMethod -Uri "$base/api/sessions" -Headers (NtHeaders)) | ForEach-Object { $_ } |
       Where-Object { $_.game.name -eq "TestSpiel" -and -not $_.open } | Select-Object -First 1
   }
   if (-not $session) { throw "Keine abgeschlossene Sitzung fuer TestSpiel in /api/sessions" }
@@ -64,7 +65,7 @@ try {
   Write-Host "OK: Sitzung erfasst - TestSpiel, $secs s (Spiel-ID $($session.game.id))"
 } finally {
   if ($game) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
-  try { Invoke-RestMethod -Method Post -Uri "$base/api/quit" -Headers $headers -Body "{}" -ContentType "application/json" | Out-Null } catch { }
+  try { Invoke-RestMethod -Method Post -Uri "$base/api/quit" -Headers (NtHeaders) -Body "{}" -ContentType "application/json" | Out-Null } catch { }
   if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   Remove-ItemProperty -Path $runKey -Name NovaTally -ErrorAction SilentlyContinue
   if ($before) { Set-ItemProperty -Path $runKey -Name NovaTally -Value $before }

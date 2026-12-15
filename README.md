@@ -144,10 +144,16 @@ Microsoft kostenlos nachinstallieren („WebView2 Runtime“).
 
 **Port 47815 ist belegt.**
 NovaTally nutzt den lokalen Port 47815 (nur auf diesem PC erreichbar). Startest du die App ein zweites Mal,
-öffnet sie nur das Fenster der bereits laufenden Instanz.
+öffnet sie nur das Fenster der bereits laufenden Instanz. Belegt ein anderes Programm den Port, kann NovaTally nicht
+starten und meldet das.
+
+**Mehrere Windows-Konten auf einem PC.**
+Jedes Konto hat sein eigenes NovaTally mit eigenen Daten, auch wenn mehrere Personen gleichzeitig angemeldet sind
+(Benutzerwechsel). Das zweite Konto weicht dabei auf den nächsten freien Port aus (47816, 47817 …). Voraussetzung:
+Alle Konten nutzen Version 2.3.2 oder neuer.
 
 **Demo ansehen, ohne echte Daten anzufassen:** `NovaTally.exe --demo` startet mit Beispieldaten in einem
-eigenen Ordner (`%APPDATA%\NovaTally\demo`). Vorher die normale Instanz beenden.
+eigenen Ordner (`%APPDATA%\NovaTally\demo`) – auch neben der normalen Instanz, dann mit eigenem Tray-Symbol.
 
 **Ich hatte die Vorversion „Spielzeit“.**
 NovaTally hieß früher „Spielzeit“. Beim ersten Start übernimmt NovaTally die Daten aus `%APPDATA%\Spielzeit`
@@ -214,7 +220,12 @@ NovaTally 1.x war in Python geschrieben; dieser Code steht noch in der Git-Histo
 
 Sicherheit des lokalen Servers: Er lauscht nur auf `127.0.0.1`, prüft den `Host`-Header (Schutz gegen
 DNS-Rebinding), verlangt für alle `/api/*`-Aufrufe den Header `X-NovaTally: 1` (fremde Webseiten scheitern am
-CORS-Preflight) und sendet keine CORS-Header.
+CORS-Preflight) und sendet keine CORS-Header. `127.0.0.1` teilen sich alle an einem PC angemeldeten Konten: Daten
+(`/api/*` außer `/api/ping`, `/art/*`) gibt es deshalb nur mit dem Zugriffsschlüssel der Instanz – als Header
+`X-NovaTally-Token` oder als Cookie, das der Einstieg `/?t=<Schlüssel>` setzt. Schlüssel (`access.key`) und Port
+der laufenden Instanz (`instance.json`) liegen im Datenordner, den nur das eigene Konto lesen kann; die Sperrdatei
+`novatally.lock` dort sorgt für genau eine Instanz je Konto. Der Entwickler-Server (`NovaTally.Cli serve`) verlangt
+den Schlüssel nur mit `--token <Schlüssel>`.
 
 ## Mitmachen
 

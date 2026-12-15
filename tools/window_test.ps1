@@ -31,6 +31,7 @@ function Format-Memory($m) { "$($m.WorkingMB) MB Arbeitssatz, $($m.PrivateMB) MB
 $env:NOVATALLY_WEBVIEW_RELEASE_SECONDS = "5"
 $env:NOVATALLY_DATA = Join-Path ([System.IO.Path]::GetTempPath()) ("novatally-fenster-" + [guid]::NewGuid())
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 $edgeBefore = @(Get-Process msedge -ErrorAction SilentlyContinue).Count
 $p = Start-Process -FilePath $Exe -ArgumentList "--demo" -PassThru
@@ -56,7 +57,7 @@ try {
     Write-Host "OK: $($loaded.Line -replace '^.*novatally: ', '')"
   }
 
-  $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers $headers -Body "{}" -ContentType "application/json"
+  $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers (NtHeaders) -Body "{}" -ContentType "application/json"
   if (-not $r.ok) { throw "Fenster zeigen per API fehlgeschlagen" }
 
   # zweiter Start: darf kein zweites Fenster/keinen zweiten Prozess hinterlassen
@@ -92,7 +93,7 @@ try {
     Write-Host "OK: Ersparnis $($open.WorkingMB - $released.WorkingMB) MB Arbeitssatz, $($open.PrivateMB - $released.PrivateMB) MB privat"
 
     # wieder oeffnen: die Oberflaeche laedt neu
-    $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers $headers -Body "{}" -ContentType "application/json"
+    $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers (NtHeaders) -Body "{}" -ContentType "application/json"
     if (-not $r.ok) { throw "Fenster erneut zeigen per API fehlgeschlagen" }
     $reloaded = $false
     for ($i = 0; $i -lt 60 -and -not $reloaded; $i++) {

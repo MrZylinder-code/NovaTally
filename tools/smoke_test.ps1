@@ -6,6 +6,7 @@ $ErrorActionPreference = "Stop"
 
 $env:NOVATALLY_DATA = Join-Path ([System.IO.Path]::GetTempPath()) ("novatally-smoke-" + [guid]::NewGuid())
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 $p = Start-Process -FilePath $Exe -ArgumentList "--demo", "--headless" -PassThru
 try {
@@ -18,11 +19,11 @@ try {
   if ($ExpectVersion -and $ping.version -ne $ExpectVersion) { throw "Erwartet Version $ExpectVersion, laeuft: $($ping.version)" }
   $html = Invoke-WebRequest -Uri "$base/" -UseBasicParsing
   if ($html.Content -notmatch "app.js") { throw "Oberflaeche fehlt in der EXE" }
-  $o = Invoke-RestMethod -Uri "$base/api/overview?range=30" -Headers $headers
+  $o = Invoke-RestMethod -Uri "$base/api/overview?range=30" -Headers (NtHeaders)
   Write-Host "OK: NovaTally $($ping.version) laeuft - $($o.games) Spiele, $($o.sessions) Sitzungen in der Demo"
   # Update-Suche aus der gebauten EXE (prueft u. a. die SSL-Zertifikate im PyInstaller-Paket)
   try {
-    $u = Invoke-RestMethod -Uri "$base/api/update/check" -Headers $headers -TimeoutSec 60
+    $u = Invoke-RestMethod -Uri "$base/api/update/check" -Headers (NtHeaders) -TimeoutSec 60
     Write-Host "OK: Update-Suche aus der EXE - neueste Version $($u.latest), neuer: $($u.newer)"
   } catch {
     throw "Update-Suche aus der EXE fehlgeschlagen: $($_.ErrorDetails.Message)"

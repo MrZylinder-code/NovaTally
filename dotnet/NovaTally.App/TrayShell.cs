@@ -106,12 +106,12 @@ internal sealed partial class TrayShell : IAppShell
             return;
         if (_useBrowser)
         {
-            _c.Platform.OpenInBrowser(_c.Url);
+            _c.Platform.OpenInBrowser(_c.EntryUrl);
             return;
         }
         if (_window is null || _window.IsDisposed)
         {
-            _window = new MainWindow(_c.Url, Path.Combine(_c.DataDir, "webview"), FirstHideHint, _c.RequestQuit, WebViewFailed, _c.Log.Info);
+            _window = new MainWindow(_c.Url, _c.EntryUrl, Path.Combine(_c.DataDir, "webview"), FirstHideHint, _c.RequestQuit, WebViewFailed, _c.Log.Info);
         }
         _window.ShowAndActivate();
     }
@@ -125,7 +125,7 @@ internal sealed partial class TrayShell : IAppShell
         w?.Quit();
         w?.Dispose();
         if (!_closing)
-            _c.Platform.OpenInBrowser(_c.Url);
+            _c.Platform.OpenInBrowser(_c.EntryUrl);
     }
 
     private void FirstHideHint()

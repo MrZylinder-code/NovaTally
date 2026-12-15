@@ -113,6 +113,11 @@ public sealed class ServerContext(Database db, string dataDir, bool demo = false
         set => _updateInfo = value;
     }
 
+    /// <summary>Zugriffsschlüssel dieser Instanz (<see cref="Instance.NewToken"/>). Gesetzt, verlangt der Server ihn
+    /// für <c>/api/*</c> (außer <c>/api/ping</c>) und <c>/art/*</c> – als Kopfzeile oder als Cookie. null: kein
+    /// Schutz (Tests, Entwickler-Server der CLI).</summary>
+    public string? Token { get; init; }
+
     /// <summary>Steam-Ordner für die Spielzeit von vorher (null: aus der Registry).</summary>
     public string? SteamPath { get; set; }
 

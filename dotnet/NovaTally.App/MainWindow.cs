@@ -18,6 +18,7 @@ internal sealed class MainWindow : Form
     private readonly System.Windows.Forms.Timer _releaseTimer = new();
     private readonly WindowCloseLogic _close = new();
     private readonly string _url;
+    private readonly string _entryUrl;
     private readonly string _userData;
     private readonly Action _onFirstHide;
     private readonly Action _onShutdown;
@@ -28,10 +29,13 @@ internal sealed class MainWindow : Form
     private Task? _init;
     private string? _resumeUrl;
 
-    public MainWindow(string url, string userData, Action onFirstHide, Action onShutdown, Action<Exception> onFailed, Action<string> log)
+    /// <param name="url">Adresse der Oberfläche: Was darunter liegt, bleibt im Fenster.</param>
+    /// <param name="entryUrl">Adresse zum Öffnen, mit dem Zugriffsschlüssel dieser Instanz.</param>
+    public MainWindow(string url, string entryUrl, string userData, Action onFirstHide, Action onShutdown, Action<Exception> onFailed, Action<string> log)
     {
         _log = log;
         _url = url;
+        _entryUrl = entryUrl;
         _userData = userData;
         _onFirstHide = onFirstHide;
         _onShutdown = onShutdown;
@@ -153,7 +157,7 @@ internal sealed class MainWindow : Form
                     _log("Fenster: Oberfläche geladen (WebView2 " + env.BrowserVersionString + ")");
                 }
             };
-            web.Source = new Uri(WebViewRelease.ResumeUrl(_resumeUrl, _url));
+            web.Source = new Uri(WebViewRelease.ResumeUrl(_resumeUrl, _url, _entryUrl));
         }
         catch (Exception e)  // z. B. WebView2-Laufzeit fehlt oder lässt sich nicht starten
         {
