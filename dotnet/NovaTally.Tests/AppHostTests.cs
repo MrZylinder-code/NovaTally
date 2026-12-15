@@ -394,6 +394,39 @@ public sealed class AppHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Beenden_schickt_den_schluessel_nicht_an_einen_fremden_port()
+    {
+        // Nach einem Absturz (Stromausfall) liegen noch Angaben im Datenordner; den Port hält inzwischen ein anderes
+        // Programm, etwa das eines anderen Benutzers. „--quit“ (auch vom Setup) darf ihm den Schlüssel nicht verraten.
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        try
+        {
+            int port = ((IPEndPoint)l.LocalEndpoint).Port;
+            string token = Instance.LoadOrCreateToken(_p.DataDir());
+            Instance.WriteInfo(_p.DataDir(), new InstanceInfo(port, token));
+            var received = Task.Run(() =>
+            {
+                using var client = l.AcceptTcpClient();
+                client.ReceiveTimeout = 5000;
+                var buffer = new byte[4096];
+                int n = client.GetStream().Read(buffer);
+                return Encoding.ASCII.GetString(buffer, 0, n);
+            });
+            Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }).Run());
+            string request = await received.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("POST /api/quit", request);
+            Assert.DoesNotContain(token, request);
+            Assert.DoesNotContain(Instance.TokenHeader, request);
+            Assert.Null(Instance.ReadInfo(_p.DataDir()));
+        }
+        finally
+        {
+            l.Stop();
+        }
+    }
+
+    [Fact]
     public void Port_von_anderem_programm_belegt()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);

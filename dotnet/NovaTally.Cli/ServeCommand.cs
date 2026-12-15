@@ -74,6 +74,7 @@ internal static class ServeCommand
             Log("NovaTally läuft bereits");
             return 0;
         }
+        Instance.DeleteInfo(folder);  // Rest eines Absturzes der App: Die Angaben gelten nicht mehr
         if (!demo && !Instance.PortInUse(port))
         {
             try

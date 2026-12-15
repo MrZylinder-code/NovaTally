@@ -207,10 +207,29 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             return 0;
         }
 
+        // Angaben der Instanz, die gerade die Sperre hält. Sie schreibt sie erst, wenn ihr Server läuft – kurz warten.
+        InstanceInfo? RunningInfo()
+        {
+            InstanceInfo? info = null;
+            for (int i = 0; i < 20 && (info = Instance.ReadInfo(folder)) is null; i++)
+                Thread.Sleep(250);
+            return info;
+        }
+
         if (options.Quit)
         {
-            // Versionen bis 2.3.1 schreiben keine Angaben: Dann läuft die eigene Instanz, wenn überhaupt, am Wunschport
-            var running = Instance.ReadInfo(folder);
+            // Die Angaben gelten nur, solange die Instanz läuft, die sie geschrieben hat – solange also jemand die
+            // Sperre hält. Ist sie frei, sind sie der Rest eines Absturzes: Den Port kann inzwischen das Programm
+            // eines anderen Benutzers halten, und dorthin darf der Schlüssel nicht gehen.
+            InstanceInfo? running = null;
+            using (var free = Instance.TryLock(folder))
+            {
+                if (free is null)
+                    running = RunningInfo();
+                else
+                    Instance.DeleteInfo(folder);
+            }
+            // Ohne Angaben: eine Version bis 2.3.1 – die läuft, wenn überhaupt, am Wunschport und kennt keinen Schlüssel
             bool stopped = Instance.RequestQuitRunning(running?.Port ?? port, running?.Token);
             log.Info("Beenden angefordert: " + (stopped ? "beendet" : "lief nicht"));
             return 0;
@@ -233,11 +252,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
         }
         if (instanceLock is null)
         {
-            // Die erste Instanz schreibt ihre Angaben erst, wenn ihr Server läuft – kurz darauf warten
-            InstanceInfo? mine = null;
-            for (int i = 0; i < 20 && (mine = Instance.ReadInfo(folder)) is null; i++)
-                Thread.Sleep(250);
-            if (mine is not null)
+            if (RunningInfo() is { } mine)
                 return AlreadyRunning(mine.Port, mine.Token);
             log.Info("NovaTally läuft bereits (startet oder beendet sich gerade)");
             return 0;
