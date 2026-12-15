@@ -276,6 +276,22 @@ public sealed class ServerGetTests : IDisposable
     }
 
     [Fact]
+    public void Csv_namen_die_wie_formeln_aussehen()
+    {
+        // Excel rechnet Zellen aus, die mit = + - @ beginnen; mit Apostroph davor bleiben sie Text
+        using var f = new ServerFixture(demo: false, fill: false);
+        string[] names = ["=HYPERLINK(\"http://x\";\"klick\")", "-KLAUS-", "+Bonus", "@home", "Half-Life 2"];
+        for (int i = 0; i < names.Length; i++)
+            f.Db.AddSession(f.Db.GetOrCreateGame($"folder:{i}", names[i], "folder").Id, T.Ts(2026, 11, 1 + i, 10), T.Ts(2026, 11, 1 + i, 11));
+        var lines = f.Req("/api/export.csv").Text[1..].Split("\r\n");
+        Assert.StartsWith("\"'=HYPERLINK(\"\"http://x\"\";\"\"klick\"\")\";Spieleordner;", lines[1]);
+        Assert.StartsWith("'-KLAUS-;", lines[2]);
+        Assert.StartsWith("'+Bonus;", lines[3]);
+        Assert.StartsWith("'@home;", lines[4]);
+        Assert.StartsWith("Half-Life 2;", lines[5]);
+    }
+
+    [Fact]
     public void Csv_dauer_wie_python_round()
     {
         // 3 s = 0,05 min: Python rundet den Binärwert (etwas über 0,05) auf 0,1; 90 s → 1,5; Feld mit ; in Anführungszeichen

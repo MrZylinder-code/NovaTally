@@ -345,18 +345,39 @@ public static partial class Updater
         return req;
     }
 
+    /// <summary>So lange darf ein Download stillstehen. Die Frist des <see cref="HttpClient"/> endet mit den Kopfzeilen;
+    /// ohne diese Grenze bliebe ein Download, dessen Verbindung still abreißt, für immer hängen.</summary>
+    public static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>HTTP-GET mit Größengrenze (wie <c>updater._fetch</c>).</summary>
-    public static byte[] HttpFetch(string url)
+    public static byte[] HttpFetch(string url) => HttpFetch(url, StallTimeout);
+
+    /// <summary>Wie <see cref="HttpFetch(string)"/>; kommt <paramref name="stall"/> lang nichts mehr an, bricht der
+    /// Abruf mit <see cref="TimeoutException"/> ab. Eine Frist für den ganzen Download gibt es bewusst nicht:
+    /// Eine langsame Leitung darf für den Installer lange brauchen, solange sie vorankommt.</summary>
+    public static byte[] HttpFetch(string url, TimeSpan stall)
     {
         using var resp = Client.Value.Send(Request(url, HttpMethod.Get), HttpCompletionOption.ResponseHeadersRead);
         if (!resp.IsSuccessStatusCode)
             throw new HttpStatusError((int)resp.StatusCode, url);
         using var s = resp.Content.ReadAsStream();
         using var ms = new MemoryStream();
+        using var idle = new CancellationTokenSource();
         var buf = new byte[81920];
-        int n;
-        while ((n = s.Read(buf, 0, buf.Length)) > 0)
+        while (true)
         {
+            idle.CancelAfter(stall);  // die Frist beginnt mit jedem Block neu
+            int n;
+            try
+            {
+                n = s.ReadAsync(buf, idle.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException e)
+            {
+                throw new TimeoutException("Der Download kam nicht mehr voran.", e);
+            }
+            if (n <= 0)
+                break;
             ms.Write(buf, 0, n);
             if (ms.Length > MaxDownload)
                 throw new UpdateError("Download ist unerwartet groß – abgebrochen.");

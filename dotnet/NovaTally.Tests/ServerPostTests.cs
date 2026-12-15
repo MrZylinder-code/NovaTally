@@ -72,11 +72,13 @@ public sealed class ServerPostTests : IDisposable
     }
 
     [Fact]
-    public void Einstellungen_teilweise_wie_python()
+    public void Einstellungen_ganz_oder_gar_nicht()
     {
-        // Python übernimmt Felder der Reihe nach: paused ist schon gespeichert, wenn theme scheitert
+        // Erst wird alles geprüft: Scheitert theme, ist auch paused nicht gespeichert (1.x übernahm Feld für Feld)
         Assert.Equal(HttpStatusCode.BadRequest, _f.Req("/api/settings", new { paused = true, theme = 5 }).Status);
-        Assert.Equal("true", _f.Db.GetSettingJson("paused")!.ToJsonString());
+        Assert.Null(_f.Db.GetSettingJson("paused"));
+        Assert.Equal(HttpStatusCode.BadRequest, _f.Req("/api/settings", new { theme = "light", break_reminder_hours = 9 }).Status);
+        Assert.Null(_f.Db.GetSettingJson("theme"));
         Assert.Equal("Autostart ist nur unter Windows (und nicht im Demo-Modus) möglich",
                      Err(_f.Req("/api/settings", new { autostart = false })));
         Assert.True(_f.Req("/api/settings", new { update_auto = 1 }).Json!["update_auto"]!.GetValue<bool>());
@@ -152,6 +154,26 @@ public sealed class ServerPostTests : IDisposable
     }
 
     [Fact]
+    public void Fehlender_gespeicherter_ordner_sperrt_die_liste_nicht()
+    {
+        string usb = Path.Combine(_f.Temp.Dir, "usb"), neu = Path.Combine(_f.Temp.Dir, "neu");
+        Directory.CreateDirectory(usb);
+        Directory.CreateDirectory(neu);
+        Assert.Equal(HttpStatusCode.OK, _f.Req("/api/settings", new { extra_folders = new[] { usb } }).Status);
+        Directory.Delete(usb);  // die Platte ist abgezogen
+        var st = _f.Req("/api/settings", new { extra_folders = new[] { usb, neu } });
+        Assert.Equal(HttpStatusCode.OK, st.Status);
+        Assert.Equal([PyOsPath.NormPath(usb), PyOsPath.NormPath(neu)], st.Json!["extra_folders"]!.AsArray().Select(f => f!.GetValue<string>()));
+        // was neu dazukommt, muss es weiterhin geben
+        Assert.Equal("Ordner nicht gefunden: " + PyOsPath.NormPath("/gibt/es/nicht"),
+                     Err(_f.Req("/api/settings", new { extra_folders = new[] { usb, neu, "/gibt/es/nicht" } })));
+        Assert.Equal(HttpStatusCode.OK, _f.Req("/api/settings", new { extra_folders = new[] { usb } }).Status);
+        Assert.Equal(HttpStatusCode.OK, _f.Req("/api/settings", new { extra_folders = Array.Empty<string>() }).Status);
+        // einmal entfernt, ist der fehlende Ordner wieder ein neuer
+        Assert.Equal(HttpStatusCode.BadRequest, _f.Req("/api/settings", new { extra_folders = new[] { usb } }).Status);
+    }
+
+    [Fact]
     public void Bibliothek_ausschliessen()
     {
         _f.Ctx.SetLibraryCache([new LibraryEntry("/x/wallpaper_engine", "folder:wallpaper", "Wallpaper App", "custom", null)]);
@@ -172,6 +194,18 @@ public sealed class ServerPostTests : IDisposable
         _f.Db.MergeGames(a.Id, b.Id);
         Assert.Equal(b.Id, _f.Req("/api/library/ignore", new { key = "steam:730" }).Json!["id"]!.GetValue<long>());
         Assert.True(_f.Db.Game(b.Id)!.Ignored);
+        // ...und die Einstellungen zeigen beide Einträge der Bibliothek als ausgeschlossen
+        _f.Ctx.SetLibraryCache([new LibraryEntry("/x/cs2", "steam:730", "Counter-Strike 2", "steam", "730"),
+                                new LibraryEntry("/x/bg3", "steam:1086940", "Baldur's Gate 3", "steam", "1086940")]);
+        List<bool> Shown() => _f.Req("/api/settings").Json!["libraries"]![0]!["games"]!.AsArray()
+            .Select(g => g!["ignored"]!.GetValue<bool>()).ToList();
+        Assert.Equal([true, true], Shown());
+        // auch über die Nummer des zusammengeführten Eintrags ist das Ziel gemeint
+        Assert.Equal(HttpStatusCode.OK, _f.Req($"/api/game/{a.Id}/ignore", new { ignored = false }).Status);
+        Assert.False(_f.Db.Game(b.Id)!.Ignored);
+        Assert.Equal([false, false], Shown());
+        Assert.Equal(HttpStatusCode.OK, _f.Req($"/api/game/{a.Id}/rename", new { name = "BG3" }).Status);
+        Assert.Equal("BG3", _f.Db.Game(b.Id)!.Name);
     }
 
     [Fact]

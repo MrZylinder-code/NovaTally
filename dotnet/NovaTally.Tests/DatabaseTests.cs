@@ -86,6 +86,14 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(3, Db.Games(includeIgnored: true).Count);
         Assert.Equal([c.Id], Db.IgnoredGames().Select(g => g.Id));
         Assert.Equal(["k:c"], Db.IgnoredKeys());
+        // zusammengeführt gilt, was beim Ziel steht – in beide Richtungen
+        var d = Db.GetOrCreateGame("k:d", "Delta", "x");
+        Db.MergeGames(d.Id, c.Id);
+        Assert.Equal(["k:c", "k:d"], Db.IgnoredKeys().Order());
+        var e = Db.GetOrCreateGame("k:e", "Epsilon", "x");
+        Db.SetIgnored(e.Id, true);
+        Db.MergeGames(e.Id, a.Id);
+        Assert.Equal(["k:c", "k:d"], Db.IgnoredKeys().Order());
         Db.RenameGame(b.Id, "Zeta");
         Assert.Equal("Zeta", Db.Game(b.Id)!.Name);
         Assert.Equal(a.Id, Db.Games()[0].Id);
