@@ -74,11 +74,17 @@ public sealed class FakePlatform : IAppPlatform, IDisposable
             Installers.Add((path, arguments));
     }
 
-    public void OpenInBrowser(string url)
+    public void OpenInBrowser(string url, bool focusExisting = true)
     {
         lock (Browser)
+        {
             Browser.Add(url);
+            BrowserFocus.Add(focusExisting);
+        }
     }
+
+    /// <summary>Zu jedem Eintrag in <see cref="Browser"/>: Durfte ein schon offenes Fenster nach vorn geholt werden?</summary>
+    public List<bool> BrowserFocus { get; } = [];
 
     public void AllowForeground() => ForegroundAllowed++;
 
@@ -174,11 +180,20 @@ public sealed class AppHostTests : IDisposable
         return run.Result;
     }
 
-    private static (HttpStatusCode Status, JsonNode? Json) Api(int port, string path, string? body = null)
+    /// <summary>Angaben der Instanz, die für diesen Benutzer (Datenordner) auf dem Port läuft.</summary>
+    private static InstanceInfo? Info(FakePlatform p, int port) =>
+        new[] { p.DataDir(), Path.Combine(p.DataDir(), "demo") }.Select(Instance.ReadInfo).FirstOrDefault(i => i?.Port == port);
+
+    private (HttpStatusCode Status, JsonNode? Json) Api(int port, string path, string? body = null) =>
+        Api(port, path, body, Info(_p, port)?.Token);
+
+    private static (HttpStatusCode Status, JsonNode? Json) Api(int port, string path, string? body, string? token)
     {
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
         var m = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, $"http://127.0.0.1:{port}{path}");
         m.Headers.Add("X-NovaTally", "1");
+        if (token is not null)
+            m.Headers.Add(Instance.TokenHeader, token);
         if (body is not null)
             m.Content = new StringContent(body, Encoding.UTF8, "application/json");
         var r = client.Send(m);
@@ -280,19 +295,101 @@ public sealed class AppHostTests : IDisposable
     public void Zweiter_start_holt_das_fenster_und_fasst_nichts_an()
     {
         int port = FreePort();
-        Start(new AppOptions { Port = port });
-        using var p2 = new FakePlatform();
-        var second = Host(new AppOptions { Port = port }, p2);
+        var (first, _) = Start(new AppOptions { Port = port });
+        long written = new FileInfo(first.Context!.Db.Path).Length;
+        var second = Host(new AppOptions { Port = port });  // derselbe Benutzer: derselbe Datenordner
         Assert.Equal(0, second.Run());
         Assert.Equal(1, _shells[0].Shown);
         Assert.Single(_shells);
-        Assert.Equal(1, p2.ForegroundAllowed);
-        Assert.Empty(p2.Browser);
-        Assert.False(File.Exists(Path.Combine(p2.DataDir(), "novatally.db")));
+        Assert.Equal(1, _p.ForegroundAllowed);
+        Assert.Empty(_p.Browser);
+        Assert.Null(second.Context);  // die Datenbank der laufenden Instanz wurde nicht geöffnet
+        Assert.Equal(written, new FileInfo(first.Context.Db.Path).Length);
         // headless bzw. Autostart: nichts zeigen
-        Assert.Equal(0, Host(new AppOptions { Port = port, Headless = true }, p2).Run());
-        Assert.Equal(0, Host(new AppOptions { Port = port, Autostart = true }, p2).Run());
+        Assert.Equal(0, Host(new AppOptions { Port = port, Headless = true }).Run());
+        Assert.Equal(0, Host(new AppOptions { Port = port, Autostart = true }).Run());
         Assert.Equal(1, _shells[0].Shown);
+        // auch mit einem anderen Wunschport: Es zählt der Datenordner, nicht der Port
+        Assert.Equal(0, Host(new AppOptions { Port = FreePort() }).Run());
+        Assert.Equal(2, _shells[0].Shown);
+    }
+
+    [Fact]
+    public void Zweiter_benutzer_bekommt_eine_eigene_instanz_und_keinen_zugriff()
+    {
+        // Zwei Windows-Konten per Benutzerwechsel: Loopback und damit der Port sind für beide derselbe
+        int port = FreePort();
+        _p.Source!.Procs = [(100, "Hades2.exe", Path.Combine(TrackerTests.Hades, "Hades2.exe"))];
+        var (a, runA) = Start(new AppOptions { Port = port });
+        using var p2 = new FakePlatform();
+        p2.Source!.Procs = [(200, "factorio.exe", Path.Combine(TrackerTests.Factorio, "factorio.exe"))];
+        var (b, runB) = Start(new AppOptions { Port = port }, p2);
+        int portB = b.Server!.Port;
+        Assert.Equal(port, a.Server!.Port);
+        Assert.InRange(portB, port + 1, port + AppHost.PortTries - 1);
+        Assert.Contains($"Port {port} gehört der NovaTally-Instanz eines anderen Benutzers", File.ReadAllText(b.Log!.Path));
+        Assert.Equal(2, _shells.Count);
+        Assert.Equal(Instance.UrlFor(portB), _shells[1].Context.Url);
+
+        // jeder zählt seine eigenen Spiele in seine eigene Datenbank
+        WaitFor(() => a.Context!.Db.OpenSessions().Count == 1 && b.Context!.Db.OpenSessions().Count == 1, "Sitzungen beider Benutzer");
+        Assert.Equal(["Hades II"], a.Context!.Db.Games().Select(g => g.Name));
+        Assert.Equal(["Factorio"], b.Context!.Db.Games().Select(g => g.Name));
+
+        // B kommt mit seinem Schlüssel an seine Daten, an die von A weder mit seinem noch ohne
+        var (infoA, infoB) = (Info(_p, port)!, Info(p2, portB)!);
+        Assert.NotEqual(infoA.Token, infoB.Token);
+        Assert.Equal(HttpStatusCode.OK, Api(portB, "/api/games", null, infoB.Token).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, Api(port, "/api/games", null, infoB.Token).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, Api(port, "/api/games", null, null).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, Api(port, "/api/quit", "{}", infoB.Token).Status);
+
+        // ein zweiter Start von B zeigt Bs Fenster, „--quit“ beendet nur Bs Instanz
+        Assert.Equal(0, Host(new AppOptions { Port = port }, p2).Run());
+        Assert.Equal((0, 1), (_shells[0].Shown, _shells[1].Shown));
+        Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }, p2).Run());
+        Assert.Equal(0, Finish(runB));
+        Assert.Null(Instance.ReadInfo(p2.DataDir()));
+        Assert.False(runA.IsCompleted);
+        Assert.Equal(HttpStatusCode.OK, Api(port, "/api/status").Status);
+        // „--quit“ ohne eigene laufende Instanz lässt die des anderen in Ruhe
+        Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }, p2).Run());
+        Assert.False(runA.IsCompleted);
+    }
+
+    [Fact]
+    public void Version_bis_231_auf_dem_port_gilt_als_die_eigene()
+    {
+        // 2.3.1 und älter kennen weder Sperrdatei noch Schlüssel: Wie bisher nur deren Fenster holen, nichts anfassen
+        using var old = new ServerFixture(demo: false, fill: false);
+        int shown = 0;
+        old.Ctx.ShowWindow = () => shown++;
+        var second = Host(new AppOptions { Port = old.Port });
+        Assert.Equal(0, second.Run());
+        Assert.Equal((1, 1), (shown, _p.ForegroundAllowed));
+        Assert.Null(second.Context);
+        Assert.False(File.Exists(Path.Combine(_p.DataDir(), "novatally.db")));
+    }
+
+    [Fact]
+    public void Reste_eines_absturzes_stoeren_den_start_nicht()
+    {
+        int port = FreePort();
+        Instance.WriteInfo(_p.DataDir(), new InstanceInfo(FreePort(), Instance.NewToken()));  // Angaben ohne laufende Instanz
+        var (h, run) = Start(new AppOptions { Port = port, Headless = true });
+        var info = Instance.ReadInfo(_p.DataDir())!;
+        Assert.Equal(port, info.Port);
+        Assert.Equal(HttpStatusCode.OK, Api(port, "/api/status", null, info.Token).Status);
+        h.RequestQuit();
+        Finish(run);
+        Assert.Null(Instance.ReadInfo(_p.DataDir()));
+        // Jeder Start hat seinen eigenen Schlüssel: Was ein offen gebliebenes Browserfenster noch an den Port schickt,
+        // ist nach dem Neustart wertlos
+        var (h2, run2) = Start(new AppOptions { Port = port, Headless = true });
+        Assert.NotEqual(info.Token, Instance.ReadInfo(_p.DataDir())!.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, Api(port, "/api/status", null, info.Token).Status);
+        h2.RequestQuit();
+        Finish(run2);
     }
 
     [Fact]
@@ -300,9 +397,68 @@ public sealed class AppHostTests : IDisposable
     {
         int port = FreePort();
         Start(new AppOptions { Port = port, Headless = true });
-        using var p2 = new FakePlatform();
-        Assert.Equal(0, Host(new AppOptions { Port = port }, p2).Run());
-        Assert.Equal([Instance.UrlFor(port)], p2.Browser);
+        Assert.Equal(0, Host(new AppOptions { Port = port }).Run());
+        string entry = Instance.EntryUrl(port, Info(_p, port)!.Token);
+        Assert.Equal([entry], _p.Browser);  // mit Schlüssel: sonst bliebe die Seite leer
+        Assert.Equal([false], _p.BrowserFocus);  // der zweite Start weiß von keinem Fenster mit Zugriff: neu öffnen
+    }
+
+    [Fact]
+    public void Browser_modus_holt_nur_ein_fenster_mit_zugriff_nach_vorn()
+    {
+        // Ohne eigenes Fenster (WebView2 fehlt) zeigt NovaTally die Oberfläche im Browser. Ein Browserfenster von
+        // einem früheren Lauf – etwa das, in dem gerade „Aktualisieren“ geklickt wurde – hat den Schlüssel dieses
+        // Laufs nicht: Es nach vorn zu holen, zeigte nur „Kein Zugriff“. Also die Adresse mit Schlüssel neu öffnen.
+        int port = FreePort();
+        Start(new AppOptions { Port = port }, shell: false);
+        string entry = Instance.EntryUrl(port, Info(_p, port)!.Token);
+        WaitFor(() => _p.Browser.Count == 1, "Fenster beim Start");
+        Assert.Equal(0, Host(new AppOptions { Port = port }).Run());  // zweiter Start = Klick auf das Symbol
+        Assert.Equal([entry, entry], _p.Browser);
+        Assert.Equal([false, false], _p.BrowserFocus);
+        // Hat sich eine Seite mit dem Cookie ausgewiesen, gibt es ein Fenster, das man nach vorn holen kann
+        using (var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, UseCookies = false }))
+        {
+            var m = new HttpRequestMessage(HttpMethod.Get, Instance.UrlFor(port) + "api/status");
+            m.Headers.Add("X-NovaTally", "1");
+            m.Headers.Add("Cookie", $"{Instance.CookieName(port)}={Info(_p, port)!.Token}");
+            Assert.Equal(HttpStatusCode.OK, client.Send(m).StatusCode);
+        }
+        Assert.Equal(0, Host(new AppOptions { Port = port }).Run());
+        Assert.Equal([false, false, true], _p.BrowserFocus);
+    }
+
+    [Fact]
+    public async Task Beenden_schickt_den_schluessel_nicht_an_einen_fremden_port()
+    {
+        // Nach einem Absturz (Stromausfall) liegen noch Angaben im Datenordner; den Port hält inzwischen ein anderes
+        // Programm, etwa das eines anderen Benutzers. „--quit“ (auch vom Setup) darf ihm den Schlüssel nicht verraten.
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        try
+        {
+            int port = ((IPEndPoint)l.LocalEndpoint).Port;
+            string token = Instance.NewToken();
+            Instance.WriteInfo(_p.DataDir(), new InstanceInfo(port, token));
+            var received = Task.Run(() =>
+            {
+                using var client = l.AcceptTcpClient();
+                client.ReceiveTimeout = 5000;
+                var buffer = new byte[4096];
+                int n = client.GetStream().Read(buffer);
+                return Encoding.ASCII.GetString(buffer, 0, n);
+            });
+            Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }).Run());
+            string request = await received.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("POST /api/quit", request);
+            Assert.DoesNotContain(token, request);
+            Assert.DoesNotContain(Instance.TokenHeader, request);
+            Assert.Null(Instance.ReadInfo(_p.DataDir()));
+        }
+        finally
+        {
+            l.Stop();
+        }
     }
 
     [Fact]
@@ -327,10 +483,9 @@ public sealed class AppHostTests : IDisposable
     {
         int port = FreePort();
         var (_, run) = Start(new AppOptions { Port = port });
-        using var p2 = new FakePlatform();
-        Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }, p2).Run());
+        Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }).Run());
         Assert.Equal(0, Finish(run));
-        Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }, p2).Run());  // läuft nicht: auch gut
+        Assert.Equal(0, Host(new AppOptions { Port = port, Quit = true }).Run());  // läuft nicht: auch gut
     }
 
     [Fact]

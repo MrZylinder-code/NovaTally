@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -107,7 +108,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         }
         var target = http.Features.Get<IHttpRequestFeature>()?.RawTarget ?? http.Request.Path.Value ?? "/";
         var (path, query) = PyHttp.UrlParse(target);
-        var guard = Guard(http, path);
+        var guard = Guard(http, path) ?? (isGet ? Entry(path, query) : null);
         if (guard is not null)
         {
             await SendAsync(http, guard);
@@ -147,7 +148,54 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             return Error(403, "Ungültiger Host");
         if (path.StartsWith("/api/", StringComparison.Ordinal) && http.Request.Headers["X-NovaTally"].FirstOrDefault() != "1")
             return Error(403, "Header X-NovaTally fehlt");
+        // Loopback erreichen alle Benutzer dieses PCs. Daten und Bilder gibt es deshalb nur mit dem Schlüssel aus dem
+        // Datenordner; die Oberfläche selbst (HTML, CSS, Skript) und der Ping verraten nichts und bleiben offen.
+        if (ctx.Token is { } token && path != "/api/ping"
+            && (path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/art/", StringComparison.Ordinal))
+            && !HasToken(http, token))
+        {
+            // Im Log festhalten, aber nur die ersten Male: Eine fremde Seite, die offen bleibt, fragt alle paar Sekunden
+            if (Interlocked.Increment(ref _denied) <= MaxDeniedLogged)
+                ctx.Log(DeniedLog + (path.Length > 80 ? path[..80] : path), null);
+            return Json(new JsonObject { ["error"] = NoAccess, ["denied"] = true }, 403);
+        }
         return null;
+    }
+
+    public const string DeniedLog = "Anfrage ohne gültigen Zugriffsschlüssel abgewiesen: ";
+    public const int MaxDeniedLogged = 5;
+    private int _denied;
+
+    public const string NoAccess = "Kein Zugriff. Dieses Fenster bitte schließen und NovaTally über das Symbol im Infobereich öffnen.";
+
+    private bool HasToken(HttpContext http, string token)
+    {
+        if (SameToken(http.Request.Headers[Instance.TokenHeader].FirstOrDefault(), token))
+            return true;
+        var name = Instance.CookieName(port) + "=";
+        foreach (var header in http.Request.Headers.Cookie)
+            foreach (var part in (header ?? "").Split(';'))
+                if (part.TrimStart().StartsWith(name, StringComparison.Ordinal) && SameToken(part.TrimStart()[name.Length..], token))
+                {
+                    ctx.MarkPageAuthorized();
+                    return true;
+                }
+        return false;
+    }
+
+    private static bool SameToken(string? given, string token) =>
+        given is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(token));
+
+    /// <summary>Einstieg <c>/?t=&lt;Schlüssel&gt;</c> (Fenster, Browser): Schlüssel gegen ein Cookie tauschen und auf
+    /// die Seite ohne Schlüssel weiterleiten, damit er nicht in Adresszeile und Verlauf stehen bleibt.</summary>
+    private Reply? Entry(string path, string query)
+    {
+        if (ctx.Token is not { } token || path != "/" || !PyHttp.ParseQs(query).TryGetValue("t", out var given))
+            return null;
+        if (!SameToken(given.FirstOrDefault(), token))
+            return new Reply(403, Encoding.UTF8.GetBytes(NoAccess), "text/plain; charset=utf-8");
+        return new Reply(302, [], "text/plain; charset=utf-8",
+                         [("Location", "/"), ("Set-Cookie", $"{Instance.CookieName(port)}={token}; Path=/; HttpOnly; SameSite=Strict")]);
     }
 
     private async Task<Reply> PostAsync(HttpContext http, string path)
@@ -256,7 +304,7 @@ internal sealed partial class Handler(ServerContext ctx, int port)
     {
         double now = ctx.Now();
         if (path == "/api/ping")
-            return Json(new JsonObject { ["app"] = Config.AppName, ["version"] = AppInfo.Version });
+            return Json(new JsonObject { ["app"] = Config.AppName, ["version"] = AppInfo.Version, ["auth"] = ctx.Token is not null });
         if (path == "/api/status")
         {
             GameStatuses.ApplyAuto(Db, now);  // Backlog/Pausiert → „Spiele ich gerade“, sobald es läuft (abschaltbar)

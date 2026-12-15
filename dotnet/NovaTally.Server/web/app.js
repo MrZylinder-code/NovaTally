@@ -39,11 +39,25 @@ async function api(path, body) {
   const isJson = (res.headers.get('Content-Type') || '').includes('json');
   const data = isJson ? await res.json() : await res.text();
   if (!res.ok) {
+    if (res.status === 403 && data && data.denied) noAccess();
     const err = new Error((data && data.error) || ('Fehler ' + res.status));
     err.status = res.status;
     throw err;
   }
   return data;
+}
+// Dieses Browserfenster hat den Zugriffsschlüssel der laufenden Instanz nicht (NovaTally wurde neu gestartet, oder die
+// Adresse wurde von Hand geöffnet). Der Titel ändert sich, damit das Tray-Symbol dieses Fenster nicht mehr nach vorn
+// holt, sondern ein neues öffnet.
+function noAccess() {
+  if (state.denied) return;
+  state.denied = true;
+  document.title = 'Kein Zugriff – NovaTally';
+  const el = $('#sidebar-status');
+  if (el) { el.className = 'sidebar-status off'; $('.label', el).textContent = 'Kein Zugriff'; }
+  main.innerHTML = `<div class="page"><div class="card empty" id="no-access"><h2>Dieses Fenster hat keinen Zugriff</h2>
+    <p>NovaTally wurde neu gestartet, oder die Adresse wurde von Hand geöffnet.
+    Schließe dieses Fenster und öffne NovaTally über das Symbol im Infobereich.</p></div></div>`;
 }
 
 function esc(s) {
@@ -417,6 +431,7 @@ function heatmap(el, heat, todayIso) {
 
 /* ================================================================ Status & Seitenleiste */
 async function refreshStatus() {
+  if (state.denied) return;
   try {
     const s = await api('status');
     state.serverOffset = s.now - Date.now() / 1000;
@@ -435,7 +450,7 @@ async function refreshStatus() {
   } catch (e) {
     const el = $('#sidebar-status');
     el.className = 'sidebar-status off';
-    $('.label', el).textContent = 'Keine Verbindung';
+    $('.label', el).textContent = state.denied ? 'Kein Zugriff' : 'Keine Verbindung';
   }
 }
 function applyTheme(theme) {
@@ -472,10 +487,11 @@ async function route() {
   for (const a of $$('.nav a')) a.classList.toggle('active', a.dataset.route === navPage);
   const key = location.hash;
   state.route = key;
+  if (state.denied) return;
   try {
     await fn(arg);
   } catch (e) {
-    if (state.route === key) main.innerHTML = `<div class="page"><div class="card empty">Konnte nicht geladen werden: ${esc(e.message)}</div></div>`;
+    if (state.route === key && !state.denied) main.innerHTML = `<div class="page"><div class="card empty">Konnte nicht geladen werden: ${esc(e.message)}</div></div>`;
   }
 }
 function isCurrent(key) { return state.route === key; }

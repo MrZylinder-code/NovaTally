@@ -113,6 +113,19 @@ public sealed class ServerContext(Database db, string dataDir, bool demo = false
         set => _updateInfo = value;
     }
 
+    /// <summary>Zugriffsschlüssel dieser Instanz (<see cref="Instance.NewToken"/>). Gesetzt, verlangt der Server ihn
+    /// für <c>/api/*</c> (außer <c>/api/ping</c>) und <c>/art/*</c> – als Kopfzeile oder als Cookie. null: kein
+    /// Schutz (Tests, Entwickler-Server der CLI).</summary>
+    public string? Token { get; init; }
+
+    /// <summary>Hat sich in diesem Lauf schon eine Seite mit dem Cookie ausgewiesen? Erst dann gibt es ein
+    /// Browserfenster, das man nach vorn holen kann – ein von früher offenes hat keinen Zugriff.</summary>
+    public bool PageAuthorized => Token is null || _pageAuthorized;
+
+    internal void MarkPageAuthorized() => _pageAuthorized = true;
+
+    private volatile bool _pageAuthorized;
+
     /// <summary>Steam-Ordner für die Spielzeit von vorher (null: aus der Registry).</summary>
     public string? SteamPath { get; set; }
 

@@ -23,6 +23,7 @@ $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $dataMarker = Join-Path $env:APPDATA "NovaTally\installer-test.txt"
 $webviewDir = Join-Path $env:APPDATA "NovaTally\webview"
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 $version = & (Join-Path $PSScriptRoot "version.ps1")
 
@@ -73,7 +74,7 @@ function Is-Dotnet([string]$target) {
     -not (Test-Path "$target\_internal")
 }
 function Post([string]$path, $body) {
-  return Invoke-RestMethod -Method Post -Uri "$base$path" -Headers $headers -ContentType "application/json; charset=utf-8" `
+  return Invoke-RestMethod -Method Post -Uri "$base$path" -Headers (NtHeaders) -ContentType "application/json; charset=utf-8" `
     -Body ([System.Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress)))
 }
 function Add-TestSessions {
@@ -87,7 +88,7 @@ function Add-TestSessions {
 }
 function Sessions-Text {
   # Sitzungen als vergleichbarer Text: id, Start, Ende, Spiel
-  $list = Invoke-RestMethod -Uri "$base/api/sessions?limit=5000" -Headers $headers
+  $list = Invoke-RestMethod -Uri "$base/api/sessions?limit=5000" -Headers (NtHeaders)
   $lines = foreach ($s in $list) { "$($s.id)|$($s.start)|$($s.end)|$($s.open)|$($s.game.name)" }
   return ($lines -join "`n")
 }

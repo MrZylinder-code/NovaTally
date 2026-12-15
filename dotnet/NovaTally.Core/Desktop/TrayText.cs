@@ -89,7 +89,8 @@ public static class TrayText
         Fit("Du spielst „", string.IsNullOrEmpty(name) ? "ein Spiel" : name,
             $"“ seit {FmtDuration(seconds)}. Zeit für eine kurze Pause?", NotifyMax);
 
-    /// <summary>Ist das ein Browserfenster mit der NovaTally-Oberfläche? (Edge/Chrome: Klasse <c>Chrome_WidgetWin_*</c>)</summary>
+    /// <summary>Ist das ein Browserfenster mit der NovaTally-Oberfläche? (Edge/Chrome: Klasse <c>Chrome_WidgetWin_*</c>)
+    /// Ein Fenster ohne Zugriff nennt sich „Kein Zugriff – NovaTally“ (app.js) und zählt deshalb nicht.</summary>
     public static bool IsAppWindow(string title, string className) =>
         className.StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)
         && (title == Config.AppName || title.StartsWith(Config.AppName + " ", StringComparison.Ordinal));
@@ -230,7 +231,15 @@ public static class WebViewRelease
             ? TimeSpan.FromSeconds(s)
             : DefaultDelay;
 
-    /// <summary>Seite für das nächste Öffnen: die zuletzt offene, wenn sie zu NovaTally gehört, sonst die Startseite.</summary>
-    public static string ResumeUrl(string? current, string baseUrl) =>
-        current is not null && current.StartsWith(baseUrl, StringComparison.OrdinalIgnoreCase) ? current : baseUrl;
+    /// <summary>Adresse für das nächste Öffnen: der Einstieg (<paramref name="entryUrl"/>, mit dem Zugriffsschlüssel –
+    /// das neue WebView hat das Cookie des alten nicht mehr) und dazu die zuletzt offene Ansicht (<c>#/…</c>), wenn
+    /// sie zu NovaTally gehört.</summary>
+    public static string ResumeUrl(string? current, string baseUrl, string? entryUrl = null)
+    {
+        entryUrl ??= baseUrl;
+        if (current is null || !current.StartsWith(baseUrl, StringComparison.OrdinalIgnoreCase))
+            return entryUrl;
+        int hash = current.IndexOf('#');
+        return hash < 0 ? entryUrl : entryUrl + current[hash..];
+    }
 }

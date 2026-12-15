@@ -31,6 +31,7 @@ function Format-Memory($m) { "$($m.WorkingMB) MB Arbeitssatz, $($m.PrivateMB) MB
 $env:NOVATALLY_WEBVIEW_RELEASE_SECONDS = "5"
 $env:NOVATALLY_DATA = Join-Path ([System.IO.Path]::GetTempPath()) ("novatally-fenster-" + [guid]::NewGuid())
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 $edgeBefore = @(Get-Process msedge -ErrorAction SilentlyContinue).Count
 $p = Start-Process -FilePath $Exe -ArgumentList "--demo" -PassThru
@@ -54,9 +55,14 @@ try {
     }
     if (-not $loaded -or $loaded.Line -match "nicht geladen") { throw "Fenster hat die Oberflaeche nicht geladen: $($loaded.Line)" }
     Write-Host "OK: $($loaded.Line -replace '^.*novatally: ', '')"
+    # Die Seite fragt sofort /api/status ab. Ohne das Cookie vom Einstieg (/?t=...) weist der Server das ab und
+    # schreibt es ins Log - dann zeigte das Fenster nur "Kein Zugriff".
+    Start-Sleep -Seconds 3
+    if (Select-String -Path $logFile -Pattern "abgewiesen" -Quiet) { throw "Fenster hat keinen Zugriff auf die Daten (Zugriffsschluessel fehlt)" }
+    Write-Host "OK: das Fenster bekommt seine Daten (keine abgewiesene Anfrage im Log)"
   }
 
-  $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers $headers -Body "{}" -ContentType "application/json"
+  $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers (NtHeaders) -Body "{}" -ContentType "application/json"
   if (-not $r.ok) { throw "Fenster zeigen per API fehlgeschlagen" }
 
   # zweiter Start: darf kein zweites Fenster/keinen zweiten Prozess hinterlassen
@@ -92,7 +98,7 @@ try {
     Write-Host "OK: Ersparnis $($open.WorkingMB - $released.WorkingMB) MB Arbeitssatz, $($open.PrivateMB - $released.PrivateMB) MB privat"
 
     # wieder oeffnen: die Oberflaeche laedt neu
-    $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers $headers -Body "{}" -ContentType "application/json"
+    $r = Invoke-RestMethod -Method Post -Uri "$base/api/window/show" -Headers (NtHeaders) -Body "{}" -ContentType "application/json"
     if (-not $r.ok) { throw "Fenster erneut zeigen per API fehlgeschlagen" }
     $reloaded = $false
     for ($i = 0; $i -lt 60 -and -not $reloaded; $i++) {
@@ -100,6 +106,8 @@ try {
       $reloaded = @(Select-String -Path $logFile -Pattern "Oberfl.che geladen").Count -ge 2
     }
     if (-not $reloaded) { throw "Fenster hat die Oberflaeche nach der Freigabe nicht wieder geladen" }
+    Start-Sleep -Seconds 3
+    if (Select-String -Path $logFile -Pattern "abgewiesen" -Quiet) { throw "Fenster hat nach der Freigabe keinen Zugriff mehr auf die Daten" }
     Write-Host "OK: nach der Freigabe wieder geoeffnet, Oberflaeche neu geladen ($(Format-Memory (Get-TreeMemory $winPid)))"
   }
 } finally {

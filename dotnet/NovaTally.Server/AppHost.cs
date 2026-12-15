@@ -105,7 +105,9 @@ public interface IAppPlatform
     void LaunchInstaller(string path, string arguments);
 
     /// <summary>Oberfläche ohne eigenes Fenster öffnen (vorhandenes Browserfenster nach vorn, sonst Edge/Browser).</summary>
-    void OpenInBrowser(string url);
+    /// <param name="focusExisting">Ein schon offenes NovaTally-Browserfenster nach vorn holen, statt die Adresse zu
+    /// öffnen. Nur sinnvoll, wenn es eines mit Zugriff gibt (<see cref="ServerContext.PageAuthorized"/>).</param>
+    void OpenInBrowser(string url, bool focusExisting = true);
 
     /// <summary>Vor dem Bitten der laufenden Instanz: ihr erlauben, ihr Fenster nach vorn zu holen.</summary>
     void AllowForeground();
@@ -123,11 +125,13 @@ public interface IAppShell
     void Refresh();
 }
 
-/// <summary>Was die Oberfläche (Tray + Fenster) beim Anlegen bekommt.</summary>
-public sealed record ShellContext(ServerContext Ctx, string Url, string DataDir, FileLog Log, IAppPlatform Platform, Action RequestQuit);
+/// <summary>Was die Oberfläche (Tray + Fenster) beim Anlegen bekommt. <paramref name="Url"/> ist die Adresse der
+/// Oberfläche, <paramref name="EntryUrl"/> die zum Öffnen (mit dem Zugriffsschlüssel dieser Instanz).</summary>
+public sealed record ShellContext(ServerContext Ctx, string Url, string EntryUrl, string DataDir, FileLog Log, IAppPlatform Platform,
+                                  Action RequestQuit);
 
-/// <summary>Start und Ende von NovaTally wie <c>app.main</c>: Einzelinstanz → Übernahme „Spielzeit“ → Datenbank →
-/// Server (belegter Port = Sperre) → Datenbank vorbereiten → Kopie-Erkennung → Tracker → Autostart → Sicherung →
+/// <summary>Start und Ende von NovaTally wie <c>app.main</c>: Einzelinstanz (Sperrdatei im Datenordner) → Übernahme
+/// „Spielzeit“ → Datenbank → Server (Wunschport, sonst der nächste freie) → Datenbank vorbereiten → Kopie-Erkennung → Tracker → Autostart → Sicherung →
 /// Update-Prüfung → Tray/Fenster; beim Beenden Tracker (Sitzungen schließen), Server, Datenbank, ggf. Neustart.
 ///
 /// Plattformneutral (liegt deshalb neben dem Server, nicht in der Windows-App) und mit Fakes testbar.</summary>
@@ -147,8 +151,12 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
     /// <summary>Erste automatische Update-Prüfung nach dem Start (1.x: 20 s).</summary>
     public TimeSpan AutoCheckDelay { get; init; } = TimeSpan.FromSeconds(20);
 
-    /// <summary>Wie lange nach <c>--updated</c> auf den freien Port gewartet wird (1.x: 30 × 0,5 s).</summary>
+    /// <summary>Wie lange nach <c>--updated</c> auf das Ende der alten Instanz gewartet wird (1.x: 30 × 0,5 s).</summary>
     public TimeSpan UpdatedPortWait { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>So viele Ports ab dem Wunschport werden probiert, wenn dort schon die Instanz eines anderen
+    /// Benutzers dieses PCs läuft.</summary>
+    public const int PortTries = 20;
 
     /// <summary>Update-Dienst (Tests: nachgebildete Release-API).</summary>
     public Func<RunKeyAutostart?, IUpdateService>? UpdateServiceFactory { get; init; }
@@ -188,41 +196,84 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
         log.Info($"{Config.AppName} {AppInfo.Version} startet (Daten: {folder})");
         int port = options.Port;
 
-        int AlreadyRunning()
+        // Die laufende Instanz dieses Benutzers nach vorn holen. Ohne Schlüssel: eine Version bis 2.3.1.
+        int AlreadyRunning(int at, string? token)
         {
             log.Info("NovaTally läuft bereits – zeige nur das Fenster");
             if (!options.Headless && !options.Autostart)
             {
                 platform.AllowForeground();
-                if (!Instance.RequestShow(port))
-                    platform.OpenInBrowser(Instance.UrlFor(port));
+                if (!Instance.RequestShow(at, token))
+                    platform.OpenInBrowser(Instance.EntryUrl(at, token), focusExisting: token is null);
             }
             return 0;
         }
 
+        // Angaben der Instanz, die gerade die Sperre hält. Sie schreibt sie erst, wenn ihr Server läuft – kurz warten.
+        InstanceInfo? RunningInfo()
+        {
+            InstanceInfo? info = null;
+            for (int i = 0; i < 20 && (info = Instance.ReadInfo(folder)) is null; i++)
+                Thread.Sleep(250);
+            return info;
+        }
+
         if (options.Quit)
         {
-            bool stopped = Instance.RequestQuitRunning(port);
+            // Die Angaben gelten nur, solange die Instanz läuft, die sie geschrieben hat – solange also jemand die
+            // Sperre hält. Ist sie frei, sind sie der Rest eines Absturzes: Den Port kann inzwischen das Programm
+            // eines anderen Benutzers halten, und dorthin darf der Schlüssel nicht gehen.
+            InstanceInfo? running = null;
+            using (var free = Instance.TryLock(folder))
+            {
+                if (free is null)
+                    running = RunningInfo();
+                else
+                    Instance.DeleteInfo(folder);
+            }
+            // Ohne Angaben: eine Version bis 2.3.1 – die läuft, wenn überhaupt, am Wunschport und kennt keinen Schlüssel
+            bool stopped = Instance.RequestQuitRunning(running?.Port ?? port, running?.Token);
             log.Info("Beenden angefordert: " + (stopped ? "beendet" : "lief nicht"));
             return 0;
         }
 
+        // ---- Einzelinstanz: Die Sperrdatei im Datenordner gehört genau einer Instanz dieses Benutzers. Sie wird zuerst
+        //      geprüft, bevor die Datenbank verändert wird.
+        var instanceLock = Instance.TryLock(folder);
         if (options.Updated)
         {
             log.Info($"Neustart nach Update auf Version {AppInfo.Version}");
-            var until = DateTime.UtcNow + UpdatedPortWait;  // die alte Instanz gibt den Port gerade frei
-            while (DateTime.UtcNow < until && Instance.PortInUse(port))
+            // Die alte Instanz beendet sich gerade: Ab 2.3.2 hält sie die Sperre, bis 2.3.1 nur den Port
+            bool OldStillRuns() => instanceLock is null || (Instance.PortInUse(port) && !Instance.Probe(port, 1.0).Auth);
+            var until = DateTime.UtcNow + UpdatedPortWait;
+            while (DateTime.UtcNow < until && OldStillRuns())
+            {
                 Thread.Sleep(500);
+                instanceLock ??= Instance.TryLock(folder);
+            }
         }
+        if (instanceLock is null)
+        {
+            if (RunningInfo() is { } mine)
+                return AlreadyRunning(mine.Port, mine.Token);
+            log.Info("NovaTally läuft bereits (startet oder beendet sich gerade)");
+            return 0;
+        }
+        using var heldLock = instanceLock;
+        Instance.DeleteInfo(folder);  // Rest eines Absturzes: Die Angaben gelten nicht mehr
 
-        // ---- Einzelinstanz: zuerst prüfen, bevor die Datenbank verändert wird. Ist der Port belegt, aber die Antwort
-        //      kam nicht binnen 1 s (ausgelasteter PC), noch einmal geduldiger fragen – sonst würde die Datenbank der
-        //      laufenden Instanz geöffnet, bevor der Serverstart scheitert (1.x wartete hier nur 1 s).
-        if (Instance.Ping(port, 1.0) || (Instance.PortInUse(port) && Instance.Ping(port, 3.0)))
-            return AlreadyRunning();
+        // ---- Version bis 2.3.1 ohne Sperrdatei: Sie hält den Wunschport und meldet sich ohne „auth“. Ist der Port
+        //      belegt, aber die Antwort kam nicht binnen 1 s (ausgelasteter PC), noch einmal geduldiger fragen – sonst
+        //      würde die Datenbank der laufenden Instanz geöffnet.
+        var probe = Instance.Probe(port, 1.0);
+        if (!probe.NovaTally && Instance.PortInUse(port))
+            probe = Instance.Probe(port, 3.0);
+        if (probe is { NovaTally: true, Auth: false })
+            return AlreadyRunning(port, null);
 
-        // ---- Daten der früheren Version „Spielzeit“ übernehmen (nur bei freiem Port: keine alte Version schreibt mehr)
-        if (!options.Demo && !Instance.PortInUse(port))
+        // ---- Daten der früheren Version „Spielzeit“ übernehmen (nur wenn keine alte Version mehr schreibt: Der Port
+        //      ist frei, oder ihn hält die NovaTally-Instanz eines anderen Benutzers)
+        if (!options.Demo && (probe.Auth || !Instance.PortInUse(port)))
         {
             try
             {
@@ -235,7 +286,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             }
         }
 
-        // ---- Server (belegter Port = Sperre). Tracker wird erst danach eingehängt.
+        // ---- Server. Tracker wird erst danach eingehängt.
         var db = new Database(Path.Combine(folder, "novatally.db"));
         if (Clock is { } clock)
             db.Clock = clock;
@@ -243,10 +294,12 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
         var autostart = registry is not null && platform.ExePath is not null
             ? new RunKeyAutostart(registry, platform.ExePath, log: log.Info)
             : null;
+        string token = Instance.NewToken();
         var ctx = Context = new ServerContext(db, folder, options.Demo)
         {
             Log = (text, e) => log.Log(text, e),
             Library = GameLibrary.ForThisMachine((t, e) => log.Log(t, e)),
+            Token = token,
         };
         ctx.Autostart = autostart is not null ? autostart : NoAutostart.Instance;
         var updateRegistry = platform.Registry is not null && platform.ExePath is not null
@@ -254,19 +307,47 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             : null;  // für die Installer-Argumente: auch im Demo-Modus die echte Installation fragen
         ctx.Updates = UpdateServiceFactory?.Invoke(updateRegistry)
                       ?? new ReleaseUpdateService(launchInstaller: platform.LaunchInstaller, autostart: updateRegistry);
-        NovaTallyServer server;
-        try
+        NovaTallyServer? started = null;
+        for (int candidate = port; started is null && candidate < port + PortTries; candidate++)
         {
-            server = Server = NovaTallyServer.Start(ctx, port);
+            try
+            {
+                started = NovaTallyServer.Start(ctx, candidate);
+            }
+            catch (IOException)
+            {
+                // Die eigene Instanz schließt die Sperrdatei aus. Hält eine NovaTally-Instanz ab 2.3.2 den Port, gehört
+                // sie einem anderen Benutzer dieses PCs (Loopback teilen sich alle): dann den nächsten Port nehmen.
+                var who = candidate == port ? Instance.Probe(candidate, 3.0) : new PortProbe(true, true);
+                if (who is { NovaTally: true, Auth: true })
+                    continue;
+                db.Close();
+                if (who.NovaTally)  // eine Version bis 2.3.1 hat den Port inzwischen belegt
+                    return AlreadyRunning(port, null);
+                platform.ShowError($"Port {port} ist von einem anderen Programm belegt. NovaTally kann nicht starten.\n\n" +
+                                   "Läuft vielleicht noch die frühere Version „Spielzeit“? Dann bitte über ihr Tray-Symbol beenden.");
+                return 1;
+            }
         }
-        catch (IOException)
+        if (started is null)
         {
             db.Close();
-            if (Instance.Ping(port))
-                return AlreadyRunning();
-            platform.ShowError($"Port {port} ist von einem anderen Programm belegt. NovaTally kann nicht starten.\n\n" +
-                               "Läuft vielleicht noch die frühere Version „Spielzeit“? Dann bitte über ihr Tray-Symbol beenden.");
+            platform.ShowError($"NovaTally hat keinen freien Port gefunden ({port} bis {port + PortTries - 1}) und kann nicht starten.");
             return 1;
+        }
+        var server = Server = started;
+        if (server.Port != port)
+            log.Info($"Port {port} gehört der NovaTally-Instanz eines anderen Benutzers – nehme {server.Port}");
+        port = server.Port;
+        string entryUrl = Instance.EntryUrl(port, token);
+        try
+        {
+            Instance.WriteInfo(folder, new InstanceInfo(port, token));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // NovaTally läuft trotzdem; nur ein zweiter Start und „--quit“ finden diese Instanz dann nicht
+            log.Log("Angaben zur laufenden Instanz konnten nicht geschrieben werden", e);
         }
         log.Info("Server läuft auf " + server.Url);
         _ = Task.Run(() => Updater.CleanupTemp());
@@ -393,7 +474,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
         {
             try
             {
-                shell = shellFactory(new ShellContext(ctx, Instance.UrlFor(port), folder, log, platform, RequestQuit));
+                shell = shellFactory(new ShellContext(ctx, Instance.UrlFor(port), entryUrl, folder, log, platform, RequestQuit));
             }
             catch (Exception e)
             {
@@ -406,7 +487,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             ctx.OnChange = shell.Refresh;
         }
         else if (!options.Headless)
-            ctx.ShowWindow = () => platform.OpenInBrowser(Instance.UrlFor(port));
+            ctx.ShowWindow = () => platform.OpenInBrowser(entryUrl, ctx.PageAuthorized);
 
         AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
         Ready.Set();
@@ -417,7 +498,7 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             else
             {
                 if (ShowAtStart && !options.Updated)
-                    platform.OpenInBrowser(Instance.UrlFor(port));
+                    platform.OpenInBrowser(entryUrl, ctx.PageAuthorized);
                 stop.WaitHandle.WaitOne();
             }
         }
@@ -439,6 +520,8 @@ public sealed class AppHost(AppOptions options, IAppPlatform platform, Func<Shel
             }
             server.Dispose();  // Port sofort freigeben (wichtig für den Neustart nach einem Update)
             db.Close();
+            Instance.DeleteInfo(folder);
+            heldLock.Dispose();  // erst jetzt darf die nächste Instanz (Neustart nach Update) an die Daten
             AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
             _finished.Set();
         }

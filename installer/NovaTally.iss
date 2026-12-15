@@ -317,7 +317,9 @@ end;
 
 { Laufendes NovaTally sauber beenden (speichert die aktuelle Sitzung), notfalls hart – aber nur Prozesse aus diesem
   Programmordner (auch 1.x: Einzel-EXE mit zwei Prozessen, Python-Programmordner). Eine NovaTally.exe anderswo
-  (z. B. eine portable Kopie) bleibt unberührt; „--quit“ beendet ohnehin die Instanz, die gerade läuft. }
+  (z. B. eine portable Kopie) bleibt unberührt. „--quit“ erreicht die Instanz des Kontos, unter dem das Setup läuft
+  (ab 2.3.2 über Sperrdatei und Schlüssel im Datenordner). Läuft das Setup unter einem anderen Konto (als Administrator),
+  bleibt für die Instanz der angemeldeten Person nur das harte Beenden; ihre Sitzung endet dann am letzten Zeitstempel. }
 function GetLongPathName(ShortPath: String; LongPath: String; Size: Cardinal): Cardinal;
   external 'GetLongPathNameW@kernel32.dll stdcall';
 

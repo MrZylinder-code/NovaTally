@@ -18,7 +18,7 @@ public sealed class ServerFixture : IDisposable
     {
     }
 
-    public ServerFixture(bool demo, bool fill = true)
+    public ServerFixture(bool demo, bool fill = true, string? token = null)
     {
         Temp = new TempDb("api.db");
         Db.Clock = () => Now;
@@ -33,9 +33,10 @@ public sealed class ServerFixture : IDisposable
             Tz = T.Berlin,
             Library = new GameLibrary(false, null, env: _ => null),
             Updates = new FakeUpdates(),
+            Token = token,
         };
         Server = NovaTallyServer.Start(Ctx, 0);
-        Client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+        Client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false })
         {
             BaseAddress = new Uri(Server.Url),
             Timeout = TimeSpan.FromSeconds(30),

@@ -47,6 +47,65 @@ public sealed class ServerGetTests : IDisposable
         var r = _f.Req("/api/ping").Json!;
         Assert.Equal("NovaTally", r["app"]!.GetValue<string>());
         Assert.Equal(AppInfo.Version, r["version"]!.GetValue<string>());
+        Assert.False(r["auth"]!.GetValue<bool>());  // ohne Schlüssel gestartet (Tests, Entwickler-Server)
+    }
+
+    [Fact]
+    public void Daten_nur_mit_dem_schluessel_der_instanz()
+    {
+        // Loopback erreichen alle Benutzer des PCs: Daten und Bilder gibt es nur mit dem Schlüssel aus dem Datenordner
+        string token = Instance.NewToken();
+        using var f = new ServerFixture(demo: false, fill: true, token: token);
+        var log = new List<string>();
+        f.Ctx.Log = (text, _) => { lock (log) log.Add(text); };
+        long gid = f.Db.Games()[0].Id;
+        Dictionary<string, string> H(string name, string value) => new() { [name] = value };
+        string cookie = Instance.CookieName(f.Port);
+
+        foreach (var path in new[] { "/api/status", "/api/games", "/api/settings", "/api/export.csv", $"/art/{gid}/cover" })
+        {
+            var denied = f.Req(path);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.Status);
+            Assert.Equal(Handler.NoAccess, denied.Json!["error"]!.GetValue<string>());
+            Assert.True(denied.Json["denied"]!.GetValue<bool>());  // daran erkennt die Seite: dieses Fenster hat keinen Zugriff
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/quit", new { }).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, f.Req($"/api/game/{gid}/rename", new { name = "x" }).Status);
+        Assert.NotEqual("x", f.Db.Game(gid)!.Name);
+        Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/status", headers: H(Instance.TokenHeader, Instance.NewToken())).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/status", headers: H("Cookie", $"{cookie}={Instance.NewToken()}")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, f.Req("/api/status", headers: H("Cookie", $"nt1={token}")).Status);  // Cookie eines anderen Ports
+
+        // abgewiesene Anfragen stehen im Log – nur die ersten, damit eine offen gebliebene fremde Seite es nicht füllt
+        Assert.Equal(Handler.MaxDeniedLogged, log.Count);
+        Assert.Equal(Handler.DeniedLog + "/api/status", log[0]);
+
+        // offen bleibt, was nichts verrät: der Ping (daran erkennt ein zweiter Start, wer den Port hält) und die Oberfläche
+        var ping = f.Req("/api/ping");
+        Assert.Equal((HttpStatusCode.OK, true), (ping.Status, ping.Json!["auth"]!.GetValue<bool>()));
+        foreach (var path in new[] { "/", "/app.js", "/app.css", "/fonts/saira-latin.woff2" })
+            Assert.Equal(HttpStatusCode.OK, f.Req(path, api: false).Status);
+
+        // mit Schlüssel: als Kopfzeile (zweiter Start, Skripte) oder als Cookie (Fenster, Browser)
+        Assert.Equal(HttpStatusCode.OK, f.Req("/api/status", headers: H(Instance.TokenHeader, token)).Status);
+        Assert.False(f.Ctx.PageAuthorized);  // eine Seite hat sich erst mit dem Cookie ausgewiesen
+        Assert.Equal(HttpStatusCode.OK, f.Req("/api/status", headers: H("Cookie", $"anderes=1; {cookie}={token}")).Status);
+        Assert.True(f.Ctx.PageAuthorized);
+        Assert.NotEqual(HttpStatusCode.Forbidden, f.Req($"/art/{gid}/cover", headers: H("Cookie", $"{cookie}={token}"), api: false).Status);
+        Assert.Equal(HttpStatusCode.OK, f.Req($"/api/game/{gid}/rename", new { name = "x" }, H(Instance.TokenHeader, token)).Status);
+        Assert.Equal(Handler.MaxDeniedLogged, log.Count);  // mit Schlüssel kommt nichts dazu
+
+        // Einstieg: /?t=<Schlüssel> setzt das Cookie und leitet auf die Seite ohne Schlüssel weiter
+        var entry = f.Req(Instance.EntryUrl(f.Port, token), api: false);
+        Assert.Equal(HttpStatusCode.Found, entry.Status);
+        Assert.Equal("/", entry.Header("Location"));
+        Assert.Equal($"{cookie}={token}; Path=/; HttpOnly; SameSite=Strict", entry.Header("Set-Cookie"));
+        var wrong = f.Req("/?t=" + Instance.NewToken(), api: false);
+        Assert.Equal(HttpStatusCode.Forbidden, wrong.Status);
+        Assert.Null(wrong.Header("Set-Cookie"));
+        Assert.Equal(HttpStatusCode.OK, f.Req("/?x=1", api: false).Status);
+        // ohne Schlüssel gestartet, wird ein mitgegebenes t einfach übergangen
+        Assert.Equal(HttpStatusCode.OK, _f.Req("/?t=abc", api: false).Status);
     }
 
     [Fact]

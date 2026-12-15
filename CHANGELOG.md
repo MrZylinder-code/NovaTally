@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.3.2
+
+Mehrere Windows-Konten auf einem PC: Jede Person hat jetzt ihr eigenes NovaTally.
+
+- **Zweites Windows-Konto (Benutzerwechsel):** Lief NovaTally schon für eine andere angemeldete Person, startete es
+  für die zweite gar nicht – ihre Spielzeit wurde nicht erfasst, und beim Öffnen ging das Fenster der ersten Person
+  auf. Jetzt startet für jedes Konto eine eigene Instanz mit eigenen Daten. Ist der Port 47815 schon vergeben, nimmt
+  NovaTally den nächsten freien.
+- **Daten bleiben beim eigenen Konto:** Die Oberfläche und ihre Schnittstelle verlangen einen Schlüssel, der im
+  eigenen Datenordner liegt. Ein anderes Konto auf demselben PC kann deine Spielzeiten damit weder lesen noch ändern.
+  Fenster und Tray-Symbol bringen den Schlüssel selbst mit – zu tun ist nichts. Wer die Adresse von Hand im Browser
+  eintippt, sieht den Hinweis, NovaTally über das Symbol im Infobereich zu öffnen.
+- **Ohne WebView2 (Oberfläche im Browser):** Der Schlüssel gilt bis zum nächsten Start von NovaTally. Ein
+  Browserfenster, das von vorher offen ist, zeigt danach „Dieses Fenster hat keinen Zugriff“ – auch einmalig nach
+  dem Update auf diese Version. NovaTally öffnet dann ein neues Fenster; das alte kannst du schließen.
+- Ob NovaTally schon läuft, entscheidet jetzt eine Sperrdatei im Datenordner statt des Ports. `NovaTally.exe --demo`
+  lässt sich deshalb neben der normalen Instanz starten.
+
+Der Schutz gilt, sobald alle Konten auf dem PC 2.3.2 nutzen: Läuft bei jemandem noch eine ältere Version, verhält
+sich NovaTally ihr gegenüber wie bisher.
+
 ## 2.3.1
 
 Fünf Korrekturen aus einer Durchsicht des ganzen Programms.

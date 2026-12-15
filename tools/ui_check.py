@@ -14,6 +14,7 @@ import argparse
 import base64
 import json
 import os
+import secrets
 import shutil
 import socket
 import struct
@@ -191,11 +192,17 @@ class Cdp:
         Path(path).write_bytes(base64.b64decode(data))
 
 
+# Zugriffsschlüssel für diesen Lauf: Die App verlangt ihn für /api/* und /art/* (Kopfzeile oder Cookie)
+TOKEN = secrets.token_hex(32)
+HEADERS = {"X-NovaTally": "1", "X-NovaTally-Token": TOKEN}
+
+
 def start_app(port, tmp):
     """NovaTally mit Demo-Daten starten; wartet, bis /api/ping antwortet."""
     env = dict(os.environ, TZ=os.environ.get("TZ", "Europe/Berlin"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                NOVATALLY_DATA=str(tmp / "daten"))  # eigener Datenordner: die echte Datenbank bleibt unberührt
-    cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port), "--now", FIXED_NOW]
+    cmd = [find_dotnet(), str(CLI_DLL), "serve", "--demo", "--headless", "--port", str(port), "--now", FIXED_NOW,
+           "--token", TOKEN]  # wie die App: Daten nur mit Zugriffsschlüssel
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-NovaTally": "1"})
     for _ in range(150):
@@ -212,7 +219,7 @@ def start_app(port, tmp):
 
 
 def api(port, path):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{path}", headers={"X-NovaTally": "1"})
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{path}", headers=dict(HEADERS))
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.load(r)
 
@@ -270,6 +277,27 @@ def main():
             if out:
                 cdp.screenshot(out / f"{name}.png", clips.get(name) if ok else None)
             return ok
+
+        # Zugriff: ohne Schlüssel zeigt die Seite keine Daten; der Einstieg /?t=… setzt das Cookie für alles Weitere
+        # und leitet auf die Adresse ohne Schlüssel weiter
+        before = len(cdp.problems)
+        denied = []
+        for hash_ in ("", "#/spiele", "#/verlauf", "#/vergleich", "#/jahr", "#/einstellungen"):
+            cdp.call("Page.navigate", url="about:blank")
+            cdp.call("Page.navigate", url=base + hash_)
+            cdp.wait_for("#no-access")
+            cdp.pump(1.0)  # auch danach darf keine Ansicht den Hinweis überschreiben
+            denied.append(cdp.eval("(document.querySelector('#no-access') ? 'Hinweis' : 'kein Hinweis') + ' / ' + document.title"))
+        if out:
+            cdp.screenshot(out / "kein-zugriff.png")
+        del cdp.problems[before:]  # die abgewiesenen Anfragen (403) stehen als Fehler in der Konsole – hier gewollt
+        cdp.call("Page.navigate", url=base + "?t=" + TOKEN + "#/verlauf")
+        entered = cdp.wait_for(".sess-row")
+        href = cdp.eval("location.href")
+        good = set(denied) == {"Hinweis / Kein Zugriff – NovaTally"} and entered and href == base + "#/verlauf"
+        print(f"{'OK ' if good else 'ROT'} zugriff nur mit schlüssel ({href})")
+        if not good:
+            cdp.problems.append(f"Zugriffsschlüssel: ohne Schlüssel {denied}, nach dem Einstieg {href}, geladen: {entered}")
 
         for name, hash_, ready in PAGES:
             visit(name, hash_, ready)
@@ -339,7 +367,7 @@ def main():
         cdp.eval("localStorage.removeItem('novatally.gamesSort'); state.gamesSort = 'time'")
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/game/{game}/price", method="POST",
                                      data=json.dumps({"price": before_price if before_price is not None else ""}).encode(),
-                                     headers={"X-NovaTally": "1", "Content-Type": "application/json"})
+                                     headers=dict(HEADERS, **{"Content-Type": "application/json"}))
         urllib.request.urlopen(req, timeout=10).close()
         # Zeiträume vergleichen (2.2): Voreinstellung „Monat“, dann eigene Daten
         visit("vergleich-monat", "#/verlauf", ".sess-row")

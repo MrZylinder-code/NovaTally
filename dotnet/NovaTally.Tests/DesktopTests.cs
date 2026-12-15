@@ -243,6 +243,9 @@ public sealed class TrayTests : IDisposable
         Assert.False(TrayText.IsAppWindow("NovaTally", "CabinetWClass"));  // Explorer-Ordner namens NovaTally
         Assert.False(TrayText.IsAppWindow("NovaTallyX", "Chrome_WidgetWin_1"));
         Assert.False(TrayText.IsAppWindow("GitHub - NovaTally", "Chrome_WidgetWin_1"));
+        // Fenster ohne Zugriff (Titel aus app.js): nicht nach vorn holen
+        Assert.False(TrayText.IsAppWindow("Kein Zugriff – NovaTally", "Chrome_WidgetWin_1"));
+        Assert.False(TrayText.IsAppWindow("Kein Zugriff – NovaTally - Microsoft Edge", "Chrome_WidgetWin_1"));
     }
 
     [Fact]
@@ -283,5 +286,11 @@ public sealed class TrayTests : IDisposable
         Assert.Equal(Base, WebViewRelease.ResumeUrl(null, Base));
         Assert.Equal(Base, WebViewRelease.ResumeUrl("about:blank", Base));
         Assert.Equal(Base, WebViewRelease.ResumeUrl("https://github.com/", Base));
+        // mit Zugriffsschlüssel: immer über den Einstieg, die zuletzt offene Ansicht hängt hinten an
+        const string Entry = Base + "?t=abc";
+        Assert.Equal(Entry + "#/game/12", WebViewRelease.ResumeUrl(Base + "#/game/12", Base, Entry));
+        Assert.Equal(Entry, WebViewRelease.ResumeUrl(Base, Base, Entry));
+        Assert.Equal(Entry, WebViewRelease.ResumeUrl(null, Base, Entry));
+        Assert.Equal(Entry, WebViewRelease.ResumeUrl("https://github.com/#/x", Base, Entry));
     }
 }

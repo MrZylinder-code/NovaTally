@@ -9,6 +9,7 @@ $data = Join-Path ([System.IO.Path]::GetTempPath()) ("novatally-restart-" + [gui
 $env:NOVATALLY_DATA = $data
 $env:NOVATALLY_SELFTEST_RESTART = "1"
 $headers = @{ "X-NovaTally" = "1" }
+. (Join-Path $PSScriptRoot "nt_api.ps1")  # NtHeaders: dazu der Zugriffsschluessel der laufenden Instanz
 $base = "http://127.0.0.1:47815"
 $log = Join-Path $data "demo\novatally.log"
 $p = Start-Process -FilePath $Exe -ArgumentList "--demo", "--headless" -PassThru
