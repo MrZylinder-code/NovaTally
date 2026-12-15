@@ -63,13 +63,18 @@ public sealed class Tracker : ITrackerControl
     private Dictionary<string, string> _only = new(StringComparer.Ordinal);
     private IReadOnlyList<LibraryEntry> _entries = [];
     private double? _lastScan, _lastTick, _lastHeartbeat;
+    private bool _backgroundRescan;  // Folge-Scans laufen neben den Durchläufen (siehe BeginScan)
+    private bool _scannedOnce, _scanning;
+    private int _scanGeneration;     // zählt ForceRescan: ein vorher begonnener Scan gilt danach nicht als aktuell
     private CancellationTokenSource? _stop;
     private Thread? _thread;
 
     public Tracker(Database db, IProcessSource source, Func<IReadOnlyList<string>, IReadOnlyList<LibraryEntry>>? scan = null,
                    Func<double>? clock = null, double poll = Config.PollSeconds, double heartbeat = Config.HeartbeatSeconds,
-                   double rescan = Config.LibraryRescanSeconds, IconFetcher? icons = null, Action<string, Exception?>? log = null)
+                   double rescan = Config.LibraryRescanSeconds, IconFetcher? icons = null, Action<string, Exception?>? log = null,
+                   bool backgroundRescan = false)
     {
+        _backgroundRescan = backgroundRescan;
         _db = db;
         _source = source;
         _scan = scan ?? (extra => GameLibrary.ForThisMachine().Scan(extra));
@@ -109,7 +114,10 @@ public sealed class Tracker : ITrackerControl
     public void ForceRescan()
     {
         lock (_lock)
+        {
             _lastScan = null;
+            _scanGeneration++;
+        }
     }
 
     /// <summary>Zuordnungen neu berechnen (z. B. nachdem „Was zählt als Spielzeit?“ geändert wurde).</summary>
@@ -142,21 +150,58 @@ public sealed class Tracker : ITrackerControl
         }
     }
 
-    private void LoadLibrary(double now)
+    /// <summary>Die Bibliothek von den Platten lesen – das kann dauern (Platte wacht auf, Netzlaufwerk). Ändert nichts
+    /// am Zustand und braucht deshalb die Sperre nicht. null: Einlesen fehlgeschlagen.</summary>
+    private IReadOnlyList<LibraryEntry>? ReadLibrary()
     {
-        var extra = _db.GetSettingJson("extra_folders") is JsonArray arr
-            ? arr.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToList()
-            : [];
-        IReadOnlyList<LibraryEntry> entries;
         try
         {
-            entries = _scan(extra);
+            var extra = _db.GetSettingJson("extra_folders") is JsonArray arr
+                ? arr.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToList()
+                : [];
+            return _scan(extra);
         }
         catch (Exception e)
         {
             _log("Bibliothek konnte nicht gelesen werden", e);
-            entries = _entries;
+            return null;
         }
+    }
+
+    private void LoadLibrary(double now) => ApplyLibrary(ReadLibrary(), now);
+
+    /// <summary>Bibliothek neben den Durchläufen einlesen. Im Durchlauf selbst hielte ein langsamer Scan die Sperre und
+    /// die Uhr an: Der nächste Durchlauf sähe eine Lücke wie nach dem Standby und beendete laufende Sitzungen.</summary>
+    private void BeginScan(double now)
+    {
+        _scanning = true;
+        int generation = _scanGeneration;
+        Task.Run(() =>
+        {
+            var entries = ReadLibrary();
+            lock (_lock)
+            {
+                try
+                {
+                    ApplyLibrary(entries, now);
+                    if (generation != _scanGeneration)  // inzwischen hat sich etwas geändert: gleich noch einmal
+                        _lastScan = null;
+                }
+                catch (Exception e)  // z. B. Datenbank schon geschlossen; der nächste Durchlauf versucht es wieder
+                {
+                    _log("Bibliothek konnte nicht übernommen werden", e);
+                }
+                finally
+                {
+                    _scanning = false;
+                }
+            }
+        });
+    }
+
+    private void ApplyLibrary(IReadOnlyList<LibraryEntry>? read, double now)
+    {
+        var entries = read ?? _entries;  // Einlesen fehlgeschlagen: die bisherige Bibliothek bleibt
         _entries = entries;
         _prefixes = entries.Select(e => (PyPath.NormPath(e.Folder).TrimEnd(Sep[0]) + Sep, e))
             .OrderByDescending(pe => pe.Item1.Length).ToList();
@@ -170,6 +215,7 @@ public sealed class Tracker : ITrackerControl
         }
         _matchCache.Clear();
         _lastScan = now;
+        _scannedOnce = true;
         _log($"Bibliothek eingelesen: {entries.Count} Spiele, {_manual.Count} manuelle Regeln", null);
     }
 
@@ -223,8 +269,15 @@ public sealed class Tracker : ITrackerControl
                 _log($"Lücke von {(long)(now - last)} s erkannt (Standby?) – Sitzungen beim letzten Durchlauf beendet", null);
                 CloseAllLocked(last);
             }
-            if (_lastScan is null || now - _lastScan >= Rescan)
-                LoadLibrary(now);
+            // Ab hier gilt der Durchlauf als erfolgt: Scheitert der Rest (Prozessliste, Datenbank), ist das kein Standby.
+            _lastTick = now;
+            if ((_lastScan is null || now - _lastScan >= Rescan) && !_scanning)
+            {
+                if (_backgroundRescan && _scannedOnce)
+                    BeginScan(now);
+                else
+                    LoadLibrary(now);  // beim ersten Mal warten: ohne Bibliothek gibt es nichts zuzuordnen
+            }
 
             var found = new Dictionary<string, TrackerMatch>(StringComparer.Ordinal);
             var foundOrder = new List<string>();
@@ -297,7 +350,6 @@ public sealed class Tracker : ITrackerControl
                 _db.TouchSessions(_active.Values.Select(a => a.SessionId).ToList(), now);
                 _lastHeartbeat = now;
             }
-            _lastTick = now;
         }
     }
 
@@ -351,6 +403,8 @@ public sealed class Tracker : ITrackerControl
     public void Start()
     {
         _icons?.Backfill();
+        lock (_lock)
+            _backgroundRescan = true;
         _stop = new CancellationTokenSource();
         var token = _stop.Token;
         _thread = new Thread(() =>

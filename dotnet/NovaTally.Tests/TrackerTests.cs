@@ -184,6 +184,65 @@ public sealed class TrackerTests : IDisposable
         Assert.Equal([(0L, 600L), (4200L, 4505L)], Sessions().Select(s => (s.Start, s.End)));
     }
 
+    private sealed class FlakySource : IProcessSource
+    {
+        public bool Broken { get; set; }
+
+        public List<(int Pid, string? Name, string? Exe)> Procs { get; set; } = [];
+
+        public IEnumerable<(int Pid, string? Name, string? Exe)> Snapshot() =>
+            Broken ? throw new IOException("Prozessliste nicht lesbar") : Procs.ToList();
+    }
+
+    [Fact]
+    public void Fehlgeschlagene_durchlaeufe_sind_kein_standby()
+    {
+        var src = new FlakySource { Procs = [(1, "Hades2.exe", P(Hades, "Hades2.exe"))] };
+        var tr = new Tracker(Db, src, scan: _ => Entries);
+        for (double t = 0; t <= 100; t += 5)
+            tr.Tick(t);
+        src.Broken = true;  // über zwei Minuten lang scheitert jeder Durchlauf – der PC lief dabei weiter
+        for (double t = 105; t <= 250; t += 5)
+            Assert.Throws<IOException>(() => tr.Tick(t));
+        src.Broken = false;
+        tr.Tick(255);
+        src.Procs = [];
+        tr.Tick(260);
+        Assert.Equal([(0L, 260L)], Sessions().Select(s => (s.Start, s.End)));
+    }
+
+    [Fact]
+    public void Langer_scan_laeuft_nebenher_und_unterbricht_die_sitzung_nicht()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        int calls = 0;
+        var more = Entries.Append(new LibraryEntry(Lol, "folder:lol", "League of Legends", "riot", null)).ToList();
+        var tr = new Tracker(Db, _src, rescan: 100, backgroundRescan: true, scan: _ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+                return Entries;
+            gate.Wait(TimeSpan.FromSeconds(30));  // der zweite Scan hängt, z. B. an einer Platte, die erst aufwacht
+            return more;
+        });
+        _src.Procs = [(1, "Hades2.exe", P(Hades, "Hades2.exe"))];
+        for (double t = 0; t <= 300; t += 5)  // ab 100 ist der Scan fällig und hängt; die Durchläufe laufen weiter
+            tr.Tick(t);
+        var sw = Stopwatch.StartNew();
+        while (Volatile.Read(ref calls) < 2 && sw.Elapsed < TimeSpan.FromSeconds(15))
+            Thread.Sleep(5);
+        Assert.Equal(2, Volatile.Read(ref calls));  // und es wird kein weiterer Scan daneben gestartet
+        Assert.Equal(4, tr.Entries.Count);
+        Assert.Equal([(0L, true)], Sessions().Select(s => (s.Start, s.Open)));
+        gate.Set();
+        sw.Restart();
+        while (tr.Entries.Count != 5 && sw.Elapsed < TimeSpan.FromSeconds(15))
+            Thread.Sleep(5);
+        Assert.Equal(5, tr.Entries.Count);
+        _src.Procs = [];
+        tr.Tick(305);
+        Assert.Equal([(0L, 305L)], Sessions().Select(s => (s.Start, s.End)));
+    }
+
     [Fact]
     public void Kleine_verzoegerung_ist_keine_luecke()
     {

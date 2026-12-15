@@ -497,7 +497,11 @@ public sealed class Database : IDisposable
     public List<Game> IgnoredGames() =>
         All("SELECT * FROM games WHERE ignored=1 AND merged_into IS NULL ORDER BY name COLLATE NOCASE", ReadGame);
 
-    public HashSet<string> IgnoredKeys() => All("SELECT key FROM games WHERE ignored=1", r => r.GetString(0)).ToHashSet();
+    /// <summary>Schlüssel aller ausgeschlossenen Spiele. Für ein zusammengeführtes Spiel gilt, was beim Ziel steht:
+    /// Dort landet das Ausschließen, und dorthin zählt der Tracker.</summary>
+    public HashSet<string> IgnoredKeys() =>
+        All("SELECT g.key FROM games g LEFT JOIN games t ON t.id = g.merged_into WHERE COALESCE(t.ignored, g.ignored)=1",
+            r => r.GetString(0)).ToHashSet();
 
     public void RenameGame(long gameId, string name) => Execute("UPDATE games SET name=? WHERE id=?", name, gameId);
 

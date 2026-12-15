@@ -473,13 +473,17 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         foreach (var s in Db.AllSessions(includeIgnored: true))
         {
             var minutes = Py.FloatRepr(Py.Round((s.End - s.Start) / 60.0, 1)).Replace('.', ',');
-            Row(s.Name, GameLibrary.SourceLabels.GetValueOrDefault(s.Source, s.Source), Fmt(s.Start, "yyyy-MM-dd HH:mm:ss"),
+            Row(CsvText(s.Name), CsvText(GameLibrary.SourceLabels.GetValueOrDefault(s.Source, s.Source)), Fmt(s.Start, "yyyy-MM-dd HH:mm:ss"),
                 Fmt(s.End, "yyyy-MM-dd HH:mm:ss"), minutes, s.Ignored ? "ja" : "nein");
         }
         var name = $"novatally-{Fmt(now, "yyyy-MM-dd")}.csv";
         return new Reply(200, Encoding.UTF8.GetBytes("﻿" + sb), "text/csv; charset=utf-8",
                          [("Content-Disposition", $"attachment; filename=\"{name}\"")]);
     }
+
+    /// <summary>Freitext für die Tabelle: Excel und LibreOffice rechnen Zellen aus, die mit <c>= + - @</c> beginnen
+    /// („-KLAUS-“ wird zu #NAME?, ein Name wie „=HYPERLINK(…)“ zur Formel). Ein Apostroph davor macht daraus Text.</summary>
+    private static string CsvText(string f) => f.Length > 0 && f[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? "'" + f : f;
 
     /// <summary>Feld wie <c>csv.writer</c> (QUOTE_MINIMAL, Trenner <c>;</c>).</summary>
     private static string CsvField(string f) =>
@@ -558,9 +562,8 @@ internal sealed partial class Handler(ServerContext ctx, int port)
         var m = RenameIgnoreRoute().Match(path);
         if (m.Success)
         {
-            long gid = Id(m.Groups[1].Value);
-            if (Db.Game(gid) is null)
-                throw new ApiError(404, "Spiel nicht gefunden");
+            // zusammengeführt: Am alten Eintrag bliebe beides ohne Wirkung, gemeint ist das Ziel
+            long gid = (Db.Resolve(Id(m.Groups[1].Value)) ?? throw new ApiError(404, "Spiel nicht gefunden")).Id;
             if (m.Groups[2].Value == "rename")
             {
                 var name = Py.Strip(BodyStr(body, "name"));
@@ -955,44 +958,45 @@ internal sealed partial class Handler(ServerContext ctx, int port)
 
     private JsonObject PostSettings(PyDict body)
     {
+        // Erst alles prüfen, dann speichern: Ein abgelehnter Wert darf nicht die halbe Anfrage hinterlassen.
+        string? theme = null;
+        if (body.ContainsKey("theme"))
+            theme = body["theme"] is "system" or "dark" or "light" ? (string)body["theme"]! : throw new ApiError(400, "Unbekanntes Thema");
+        var folders = body.ContainsKey("extra_folders") ? ExtraFolders(body["extra_folders"]) : null;
+        long? totalLimit = body.ContainsKey(Goals.TotalLimitSetting) ? GoalSeconds(body[Goals.TotalLimitSetting], "Wochenlimit") ?? 0 : null;
+        int? breakHours = null;
+        if (body.ContainsKey("break_reminder_hours"))
+        {
+            // wie `hours in BREAK_CHOICES`: 2 und 2.0 zählen, True nicht
+            breakHours = body["break_reminder_hours"] switch
+            {
+                BigInteger i when i >= 0 && i <= 4 => (int)i,
+                double d when d is 0 or 1 or 2 or 3 or 4 => (int)d,
+                _ => throw new ApiError(400, "Erinnerung: Aus oder 1 bis 4 Stunden"),
+            };
+        }
+        if (body.ContainsKey("autostart") && (!ctx.Autostart.Supported || ctx.Demo))
+            throw new ApiError(400, "Autostart ist nur unter Windows (und nicht im Demo-Modus) möglich");
+
         if (body.ContainsKey("paused"))
         {
             Db.SetSetting("paused", JsonValue.Create(Py.Truthy(body["paused"])));
             ctx.Tracker?.Tick();
             ctx.Notify();
         }
-        if (body.ContainsKey("theme"))
+        if (theme is not null)
+            Db.SetSetting("theme", JsonValue.Create(theme));
+        if (folders is not null)
         {
-            if (body["theme"] is not ("system" or "dark" or "light"))
-                throw new ApiError(400, "Unbekanntes Thema");
-            Db.SetSetting("theme", JsonValue.Create((string)body["theme"]!));
-        }
-        if (body.ContainsKey("extra_folders"))
-        {
-            if (body["extra_folders"] is not List<object?> folders || !folders.All(f => f is string))
-                throw new ApiError(400, "Liste von Ordnern erwartet");
-            var clean = new List<string>();
-            foreach (string f in folders.Cast<string>())
-            {
-                var s = Py.Strip(Py.Strip(f), "\"");
-                if (s.Length > 0 && !clean.Contains(PyOsPath.NormPath(s)))
-                    clean.Add(PyOsPath.NormPath(s));
-            }
-            var missing = clean.Where(f => !PyOsPath.IsDir(f)).ToList();
-            if (missing.Count > 0)
-                throw new ApiError(400, "Ordner nicht gefunden: " + string.Join(", ", missing));
-            Db.SetSetting("extra_folders", new JsonArray(clean.Select(c => (JsonNode?)c).ToArray()));
+            Db.SetSetting("extra_folders", new JsonArray(folders.Select(c => (JsonNode?)c).ToArray()));
             ctx.LibraryChanged();
         }
         if (body.ContainsKey("update_auto"))
             Db.SetSetting("update_auto", JsonValue.Create(Py.Truthy(body["update_auto"])));
         if (body.ContainsKey("weekly_review"))
             Db.SetSetting("weekly_review", JsonValue.Create(Py.Truthy(body["weekly_review"])));
-        if (body.ContainsKey(Goals.TotalLimitSetting))
-        {
-            var limit = GoalSeconds(body[Goals.TotalLimitSetting], "Wochenlimit");
-            Db.SetSetting(Goals.TotalLimitSetting, limit is long l ? JsonValue.Create(l) : JsonValue.Create(0));
-        }
+        if (totalLimit is long limit)
+            Db.SetSetting(Goals.TotalLimitSetting, JsonValue.Create(limit));
         if (body.ContainsKey(Goals.NotifySetting))
             Db.SetSetting(Goals.NotifySetting, JsonValue.Create(Py.Truthy(body[Goals.NotifySetting])));
         if (body.ContainsKey(GameStatuses.AutoSetting))
@@ -1004,27 +1008,33 @@ internal sealed partial class Handler(ServerContext ctx, int port)
             Db.SetSetting("tray_show_game", JsonValue.Create(Py.Truthy(body["tray_show_game"])));
             ctx.Notify();  // Tooltip sofort anpassen
         }
-        if (body.ContainsKey("break_reminder_hours"))
-        {
-            // wie `hours in BREAK_CHOICES`: 2 und 2.0 zählen, True nicht
-            var hours = body["break_reminder_hours"];
-            int? h = hours switch
-            {
-                BigInteger i when i >= 0 && i <= 4 => (int)i,
-                double d when d is 0 or 1 or 2 or 3 or 4 => (int)d,
-                _ => null,
-            };
-            if (h is null)
-                throw new ApiError(400, "Erinnerung: Aus oder 1 bis 4 Stunden");
-            Db.SetSetting("break_reminder_hours", JsonValue.Create(h.Value));
-        }
+        if (breakHours is int hours)
+            Db.SetSetting("break_reminder_hours", JsonValue.Create(hours));
         if (body.ContainsKey("autostart"))
-        {
-            if (!ctx.Autostart.Supported || ctx.Demo)
-                throw new ApiError(400, "Autostart ist nur unter Windows (und nicht im Demo-Modus) möglich");
             ctx.Autostart.SetEnabled(Py.Truthy(body["autostart"]));
-        }
         return Settings();
+    }
+
+    /// <summary>Die neue Liste eigener Spieleordner, bereinigt. Existieren muss nur, was neu dazukommt: Ein schon
+    /// gespeicherter Ordner darf gerade fehlen (USB-Platte abgezogen), ohne dass die Liste unveränderbar wird.</summary>
+    private List<string> ExtraFolders(object? value)
+    {
+        if (value is not List<object?> folders || !folders.All(f => f is string))
+            throw new ApiError(400, "Liste von Ordnern erwartet");
+        var clean = new List<string>();
+        foreach (string f in folders.Cast<string>())
+        {
+            var s = Py.Strip(Py.Strip(f), "\"");
+            if (s.Length > 0 && !clean.Contains(PyOsPath.NormPath(s)))
+                clean.Add(PyOsPath.NormPath(s));
+        }
+        var known = Db.GetSettingJson("extra_folders") is JsonArray arr
+            ? arr.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToHashSet(StringComparer.Ordinal)
+            : [];
+        var missing = clean.Where(f => !known.Contains(f) && !PyOsPath.IsDir(f)).ToList();
+        if (missing.Count > 0)
+            throw new ApiError(400, "Ordner nicht gefunden: " + string.Join(", ", missing));
+        return clean;
     }
 
     // ------------------------------------------------------------------ Routen

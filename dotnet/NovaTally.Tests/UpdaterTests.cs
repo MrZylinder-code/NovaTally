@@ -343,4 +343,32 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal(404, Assert.Throws<HttpStatusError>(() => Updater.HttpFetch($"http://127.0.0.1:{port}/x")).Code);
         await serve.WaitAsync(TimeSpan.FromSeconds(10));
     }
+
+    [Fact]
+    public async Task Haengender_download_bricht_ab()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var release = new ManualResetEventSlim(false);
+        var serve = Task.Run(() =>
+        {
+            using var client = listener.AcceptTcpClient();
+            using var stream = client.GetStream();
+            var reader = new StreamReader(stream, Encoding.ASCII);
+            while (!string.IsNullOrEmpty(reader.ReadLine()))
+            {
+            }
+            // Kopfzeilen und ein Stück Inhalt kommen an, dann steht die Verbindung, ohne zu schließen
+            stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\nabc"));
+            stream.Flush();
+            release.Wait(TimeSpan.FromSeconds(30));
+        });
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var e = Assert.Throws<TimeoutException>(() => Updater.HttpFetch($"http://127.0.0.1:{port}/setup", TimeSpan.FromMilliseconds(300)));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Abbruch erst nach {sw.Elapsed}");
+        Assert.Equal("Zeitüberschreitung bei der Verbindung zu GitHub.", Updater.Describe(e));
+        release.Set();
+        await serve.WaitAsync(TimeSpan.FromSeconds(10));
+    }
 }

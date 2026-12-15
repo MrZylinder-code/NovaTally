@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an NovaTally. Für jedes Release übernimmt der Release-Workflow den passenden
 Abschnitt (`## <Version>`) als Beschreibung.
 
+## 2.3.1
+
+Fünf Korrekturen aus einer Durchsicht des ganzen Programms.
+
+- **Spielzeit ging verloren, wenn das Einlesen der Bibliothek lange dauerte** (etwa weil eine Platte erst aufwachen
+  musste): NovaTally hielt die Pause für Standby, beendete die laufende Sitzung und begann eine neue. Die Bibliothek
+  wird jetzt nebenher eingelesen, und ein fehlgeschlagener Durchlauf gilt nicht mehr als Standby.
+- **Zusammengeführtes Spiel ausschließen:** In den Einstellungen stand es danach weiter als nicht ausgeschlossen, der
+  Knopf blieb auf „Ausschließen“. Angezeigt wird jetzt, was für das zusammengeführte Spiel tatsächlich gilt.
+- **Eigene Spieleordner:** War ein gespeicherter Ordner gerade nicht erreichbar (USB-Platte abgezogen), ließ sich die
+  Liste nicht mehr ändern. Vorhanden sein muss jetzt nur noch ein Ordner, der neu dazukommt.
+- **Update-Download:** Riss die Verbindung mitten im Download still ab, blieb „Lade und installiere …“ stehen, bis
+  NovaTally neu gestartet wurde. Kommt 30 Sekunden lang nichts mehr an, bricht der Download jetzt mit einer Meldung ab.
+- **CSV-Export:** Spielnamen, die mit `=`, `+`, `-` oder `@` beginnen, las Excel als Formel („-KLAUS-“ wurde zu
+  „#NAME?“). Sie bekommen im Export einen Apostroph vorangestellt und bleiben Text.
+
 ## 2.3.0
 
 Neues Aussehen für die ganze Oberfläche. An den Funktionen und an deinen Daten ändert sich nichts.
